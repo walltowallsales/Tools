@@ -377,11 +377,33 @@ async function freshProduct(productId){
   if(!product||!product.id||String(product.id)!==String(productId))throw Error('SellerChamp did not return the requested Product detail.');
   // Some detail responses omit reserve; never turn an omitted field into zero.
   const usableReserve=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+  if(!usableReserve(product.reserve_quantity)&&usableReserve(product.reserve_quantity_count))product.reserve_quantity=Number(product.reserve_quantity_count);
   if(!usableReserve(product.reserve_quantity)){
     try{
       const detail=await sc(`/api/products/${encodeURIComponent(productId)}`,{headers:{'Cache-Control':'no-cache'}});
       const alternate=detail.product||detail;
-      if(String(alternate.id)===String(productId)&&usableReserve(alternate.reserve_quantity))product.reserve_quantity=Number(alternate.reserve_quantity);
+      if(String(alternate.id)===String(productId)){const value=usableReserve(alternate.reserve_quantity)?alternate.reserve_quantity:alternate.reserve_quantity_count;if(usableReserve(value))product.reserve_quantity=Number(value);}
+    }catch{}
+  }
+  if(!usableReserve(product.reserve_quantity)){
+    // Catalog inventory exposes the reserve count under reserve_quantity_count.
+    try{
+      const locations=await sc(`/api/products/${encodeURIComponent(productId)}/inventory_locations`);
+      let count=null;
+      for(const location of new Set((locations.inventory_locations||[]).map(x=>x.location).filter(Boolean))){
+        for(let page=1;page<=20;page++){
+          const data=await sc(`/api/master_product_inventory_locations/items?location=${encodeURIComponent(location)}&page=${page}&page_size=250`);
+          if(!Array.isArray(data.items))break;
+          const matches=data.items.filter(x=>String(x.master_product_id||'')===String(productId));
+          for(const match of matches)if(usableReserve(match.reserve_quantity_count)){
+            const value=Number(match.reserve_quantity_count);
+            if(count!==null&&count!==value)throw Error('Conflicting catalog reserve counts');
+            count=value;
+          }
+          if(matches.length||data.items.length<250)break;
+        }
+      }
+      if(count!==null)product.reserve_quantity=count;
     }catch{}
   }
   return product;
