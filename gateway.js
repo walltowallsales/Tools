@@ -20,7 +20,7 @@ const modules = [
   { slug: 'freight-audit', title: 'Item - Freight Shipping Audit', folder: 'freight-audit', port: 3109, version: 'v1.4', data: 'freight-audit' },
   { slug: 'shipping', title: 'Shipping - Pick List', folder: 'pick', port: 3104, version: 'v39', data: 'pick' },
   { slug: 'consignment', title: 'Orders - Consignment', folder: 'consignment', port: 3107, version: 'v1.1', data: 'consignment' },
-  { slug: 'returns', title: 'Orders - Returns', folder: 'returns', port: 3105, version: 'v2.52', data: 'returns' }
+  { slug: 'returns', title: 'Orders - Returns', folder: 'returns', port: 3105, version: 'v2.53', data: 'returns' }
 ];
 
 const sharedToken = process.env.SELLERCHAMP_TOKEN || process.env.SELLERCHAMP_API_TOKEN || '';
@@ -94,7 +94,7 @@ app.post('/login', express.urlencoded({ extended: false }), (req, res) => {
   }
   res.status(401).type('html').send(loginPage('Incorrect PIN.'));
 });
-app.get('/health', (req, res) => res.json({ ok: true, suite: '1.58.0', modules: modules.map(m => m.slug) }));
+app.get('/health', (req, res) => res.json({ ok: true, suite: '1.59.0', modules: modules.map(m => m.slug) }));
 app.use((req, res, next) => {
   if (authorized(req)) return next();
   if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return res.status(401).json({ error: 'PIN required' });

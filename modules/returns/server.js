@@ -17,6 +17,7 @@ if (!fs.existsSync(DB_FILE)) fs.writeFileSync(DB_FILE, '[]');
 
 app.use(express.json({ limit: '4mb' }));
 app.use(express.urlencoded({ extended: true }));
+app.use('/api', (req,res,next)=>{res.setHeader('Cache-Control','no-store');next();});
 app.use(express.static(path.join(__dirname, 'public')));
 
 const readDb = () => { try { return JSON.parse(fs.readFileSync(DB_FILE, 'utf8') || '[]'); } catch { return []; } };
@@ -371,9 +372,18 @@ function archiveRecord(r, action, details){
   r.history.push({at:now(),action,details});
 }
 async function freshProduct(productId){
-  const j=await sc(`/api/products/${encodeURIComponent(productId)}.json`);
+  const j=await sc(`/api/products/${encodeURIComponent(productId)}.json`,{headers:{'Cache-Control':'no-cache'}});
   const product=j.product||j;
   if(!product||!product.id||String(product.id)!==String(productId))throw Error('SellerChamp did not return the requested Product detail.');
+  // Some detail responses omit reserve; never turn an omitted field into zero.
+  const usableReserve=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
+  if(!usableReserve(product.reserve_quantity)){
+    try{
+      const detail=await sc(`/api/products/${encodeURIComponent(productId)}`,{headers:{'Cache-Control':'no-cache'}});
+      const alternate=detail.product||detail;
+      if(String(alternate.id)===String(productId)&&usableReserve(alternate.reserve_quantity))product.reserve_quantity=Number(alternate.reserve_quantity);
+    }catch{}
+  }
   return product;
 }
 async function addAtLocation(product, inv, loc, qty){
