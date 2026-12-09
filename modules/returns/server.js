@@ -298,22 +298,36 @@ function pdfUnderlinedText(doc,label,value){
 app.get('/api/returns/:id/pdf', (req,res)=>{
   const r = readDb().find(x=>x.id===req.params.id); if(!r) return res.status(404).send('Return not found');
   res.setHeader('Content-Type','application/pdf'); res.setHeader('Content-Disposition',`inline; filename="return-${r.order_number||r.id}.pdf"`);
-  const doc = new PDFDocument({size:'LETTER',margin:36}); doc.pipe(res);
+  const doc = new PDFDocument({size:'LETTER',margin:36,bufferPages:true}); doc.pipe(res);
   // Keep the title on one line without using lineBreak:false, which changes PDFKit's text cursor.
   doc.font('Helvetica-Bold').fontSize(32).text('RETURN PROCESSING SHEET',36,36,{width:540,align:'center'});
   doc.x=36;
   doc.y=82;
   doc.x=36; doc.fontSize(20); pdfText(doc,'Order:',r.order_number); pdfText(doc,'SKU:',r.sku); pdfText(doc,'Title:',r.title); pdfText(doc,'Qty Returned:',r.returned_qty); pdfText(doc,'Original Condition:',conditionName(r.original_condition)); pdfText(doc,'Original Item Remarks Description:',r.item_remarks||'');
   doc.moveDown(.6);
-  doc.font('Helvetica-Bold').text('Observed Condition:',{continued:true});
-  const obsX=doc.x, obsY=doc.y, obsText=` ${r.observed_condition||''}`;
-  doc.font('Helvetica').text(obsText);
-  const obsW=Math.min(doc.widthOfString(obsText),Math.max(0,576-obsX));
-  doc.moveTo(obsX,obsY+doc.currentLineHeight()).lineTo(obsX+obsW,obsY+doc.currentLineHeight()).stroke();
-  doc.moveDown(.6);
-  pdfText(doc,'Decision:', ({return_inventory:'RETURN TO NORMAL INVENTORY',reserve_inventory:'RETURN TO INVENTORY + RESERVE',duplicate_product:'CREATE SEPARATE PRODUCT'})[r.disposition] || r.disposition);
-  doc.moveDown(.4).font('Helvetica-Bold').text('Instructions:',{continued:true});
-  doc.font('Helvetica').text(` ${r.notes||'None'}`).moveDown(.7);
+  doc.font('Helvetica-Bold').text(({return_inventory:'RETURN TO INVENTORY',reserve_inventory:'PUT IN RESERVE',duplicate_product:'CREATE A NEW ITEM'})[r.disposition] || r.disposition || '');
+  doc.moveDown(.4);
+  const noteText=[r.observed_condition,r.notes].filter(v=>String(v||'').trim()).join('\n\n')||'None';
+  const noteLabel='Observations / Notes / Special Instructions';
+  const noteWidth=520;
+  doc.font('Helvetica-Bold');
+  const labelHeight=doc.heightOfString(noteLabel,{width:noteWidth});
+  doc.font('Helvetica');
+  const noteHeight=doc.heightOfString(noteText,{width:noteWidth});
+  const boxHeight=labelHeight+noteHeight+26;
+  if(boxHeight<=720 && doc.y+boxHeight>756)doc.addPage();
+  let boxY=doc.y;
+  const framePage=()=>{
+    const range=doc.bufferedPageRange(),current=range.start+range.count-1;
+    doc.switchToPage(current-1);doc.rect(36,boxY,540,756-boxY).stroke();
+    doc.switchToPage(current);boxY=36;
+  };
+  doc.on('pageAdded',framePage);
+  doc.font('Helvetica-Bold').text(noteLabel,46,boxY+10,{width:noteWidth});
+  doc.font('Helvetica').text(noteText,46,doc.y+6,{width:noteWidth});
+  doc.removeListener('pageAdded',framePage);
+  doc.rect(36,boxY,540,doc.y-boxY+10).stroke();
+  doc.x=36;doc.y+=24;
   const files = r.photos.slice(0,6).map(p=>path.join(UPLOAD_DIR,path.basename(p))).filter(fs.existsSync);
   if(files.length){
     doc.font('Helvetica-Bold').text('Return Photos').moveDown(.3); let x=36, y=doc.y, w=168, h=120;

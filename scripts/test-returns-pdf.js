@@ -1,0 +1,7 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),PDFDocument=require('pdfkit'),{Writable}=require('stream');
+const src=fs.readFileSync('modules/returns/server.js','utf8');const start=src.indexOf("app.get('/api/returns/:id/pdf'");const end=src.indexOf('\nasync function getProductAndInventory',start);
+(async()=>{for(const disposition of ['return_inventory','reserve_inventory','duplicate_product'])for(const long of [false,true]){
+ let handler;const r={id:'test',order_number:'12-12345-12345',sku:'ABC',title:'Test item',returned_qty:1,photos:[],location:'A1',observed_condition:'Opened box',notes:long?'Long special instructions. '.repeat(900):'Keep this note',disposition};
+ const ctx={app:{get:(p,h)=>handler=h},readDb:()=>[r],PDFDocument,conditionName:v=>v||'Used',pdfText:(d,l,v)=>{d.font('Helvetica-Bold').text(l,{continued:true});d.font('Helvetica').text(' '+(v||''))},path:require('path'),UPLOAD_DIR:'/tmp',fs};vm.runInNewContext(src.slice(start,end),ctx);
+ const chunks=[];const out=new Writable({write(c,e,cb){chunks.push(c);cb()}});out.setHeader=()=>{};const done=new Promise((resolve,reject)=>{out.on('finish',resolve);out.on('error',reject)});handler({params:{id:'test'}},out);await done;const bytes=Buffer.concat(chunks);assert(bytes.subarray(0,4).toString()==='%PDF');assert(bytes.length>1000);
+}console.log('PDF generation passed for all three decisions, legacy observations/notes, and multipage notes.');})().catch(e=>{console.error(e);process.exitCode=1});
