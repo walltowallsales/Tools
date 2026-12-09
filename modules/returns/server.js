@@ -303,9 +303,16 @@ app.get('/api/returns/:id/pdf', (req,res)=>{
   doc.font('Helvetica-Bold').fontSize(32).text('RETURN PROCESSING SHEET',36,36,{width:540,align:'center'});
   doc.x=36;
   doc.y=82;
-  doc.x=36; doc.fontSize(20); pdfText(doc,'Order:',r.order_number); pdfText(doc,'SKU:',r.sku); pdfText(doc,'Title:',r.title); pdfText(doc,'Qty Returned:',r.returned_qty); pdfText(doc,'Original Condition:',conditionName(r.original_condition)); pdfText(doc,'Original Item Remarks Description:',r.item_remarks||'');
+  doc.x=36; doc.fontSize(20);
+  pdfText(doc,'Order:',r.order_number);
+  pdfText(doc,'SKU:',r.sku);
+  doc.moveDown(1);
+  pdfText(doc,'Title:',r.title);
+  doc.fontSize(25); pdfText(doc,'Qty Returned:',r.returned_qty); doc.fontSize(20);
+  const originalRemarks=String(r.item_remarks||'').trim();
+  pdfText(doc,'Original Condition:',conditionName(r.original_condition)+(originalRemarks?' - '+originalRemarks:''));
   doc.moveDown(.6);
-  doc.font('Helvetica-Bold').text(({return_inventory:'RETURN TO INVENTORY',reserve_inventory:'PUT IN RESERVE',duplicate_product:'CREATE A NEW ITEM'})[r.disposition] || r.disposition || '');
+  doc.font('Helvetica-Bold').text(({return_inventory:'---> RETURN TO INVENTORY <---',reserve_inventory:'PUT IN RESERVE',duplicate_product:'CREATE A NEW ITEM'})[r.disposition] || r.disposition || '');
   doc.moveDown(.4);
   const noteText=[r.observed_condition,r.notes].filter(v=>String(v||'').trim()).join('\n\n')||'None';
   const noteLabel='Observations / Notes / Special Instructions';
