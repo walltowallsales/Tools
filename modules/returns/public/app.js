@@ -133,7 +133,7 @@ window.showReturn=async id=>{$('#detail').innerHTML='<p>Loading return and curre
       <div><b>Order Location:</b> ${esc(orderLoc||'NO LOC')}</div>
       <div style="margin-top:6px"><b>On Hand:</b> ${esc(totalOnHand)}</div>
       <div style="margin-top:6px"><b>Current Location:</b> ${esc(currentLocs)}</div>
-      <div style="margin-top:6px"><b>Current Quantity in Reserve:</b> ${esc(currentReserve)}</div>
+      <div style="margin-top:6px"><b>Current Quantity in Reserve:</b> ${esc(currentReserve)}</div><button class="secondary" onclick="reserveDiagnostic('${r.id}')">Check Reserve Data</button><div id="reserveDiagnostic"></div>
     </div>
   </div>`;
 }catch(e){inventory=`<div class="card error">${esc(e.message)}</div>`}$('#detail').innerHTML=`<div class="card"><h2>${esc(r.title)}</h2><div class="meta"><div><b>Order:</b> ${esc(r.order_number)}</div><div><b>SKU:</b> ${esc(r.sku)}</div><div><b>Qty:</b> ${esc(r.returned_qty)}</div><div><b>Location:</b> ${esc(r.location)}</div><div><b>Front decision:</b> ${esc(r.disposition)}</div></div><h3>Observations / Notes / Special Instructions</h3><p>${esc(combinedNotes(r)||'None')}</p><div class="photos">${r.photos.map(p=>`<img src="${esc(p)}">`).join('')}</div><div class="links"><a class="pdf-button" target="_blank" href="/api/returns/${r.id}/pdf">Open / Print PDF</a>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}">Open in SellerChamp</a>`:''}${r.ebay_url?`<a target="_blank" href="${esc(r.ebay_url)}">eBay</a>`:''}</div></div>${inventory}${processPanel(r)}`;try{
@@ -377,3 +377,13 @@ $('#closeResultDialog').onclick=()=>$('#resultDialog').close();
 $('#resultDialog').addEventListener('cancel',e=>{if(returnActionBusy)e.preventDefault()});
 $('#returnDialog').addEventListener('cancel',e=>{if(returnActionBusy)e.preventDefault()});
 new MutationObserver(()=>{if($('#processMsg').textContent.trim()&&!$('#resultDialog').open)$('#resultDialog').showModal()}).observe($('#processMsg'),{childList:true,subtree:true,characterData:true});
+
+window.reserveDiagnostic=async id=>{
+ const el=$('#reserveDiagnostic');el.textContent='Reading SellerChamp reserve fields…';
+ try{
+  const result=await api(`/api/returns/${encodeURIComponent(id)}/reserve-diagnostic`);
+  el.innerHTML='<p>Copy this report and paste it into our chat.</p><textarea id="reserveDiagnosticText" readonly style="width:100%;min-height:220px;font-size:13px"></textarea><button id="copyReserveDiagnostic" class="secondary">Copy Reserve Report</button>';
+  const report=JSON.stringify(result,null,2);$('#reserveDiagnosticText').value=report;
+  $('#copyReserveDiagnostic').onclick=async()=>{try{await navigator.clipboard.writeText(report);$('#copyReserveDiagnostic').textContent='Copied';}catch{$('#reserveDiagnosticText').select();$('#copyReserveDiagnostic').textContent='Select and copy the report above';}};
+ }catch(e){el.textContent=e.message;}
+};
