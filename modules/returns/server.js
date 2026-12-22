@@ -401,7 +401,7 @@ app.get('/api/returns/:id/reserve-diagnostic',async(req,res)=>{
       if(data?.items){const rows=data.items.filter(x=>String(x.master_product_id||'')===String(id)||String(x.catalogue_sku||x.sku||'').toLowerCase()===String(r.sku||'').toLowerCase());checks.push({lookup:'Matching catalog rows',matches:rows.map(x=>({fields:reserveDiagnosticFields(x)}))});}
     }
   }
-  res.json({version:'2.55',sku:r.sku,stored_product_id:r.product_id||null,checked_product_id:id||null,checks});
+  res.json({version:'2.56',sku:r.sku,stored_product_id:r.product_id||null,checked_product_id:id||null,checks});
 });
 
 function archiveRecord(r, action, details){
@@ -409,41 +409,35 @@ function archiveRecord(r, action, details){
   r.history.push({at:now(),action,details});
 }
 async function freshProduct(productId){
-  const j=await sc(`/api/products/${encodeURIComponent(productId)}.json`,{headers:{'Cache-Control':'no-cache'}});
-  const product=j.product||j;
-  if(!product||!product.id||String(product.id)!==String(productId))throw Error('SellerChamp did not return the requested Product detail.');
-  // Some detail responses omit reserve; never turn an omitted field into zero.
-  const usableReserve=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v))&&Number(v)>=0;
-  if(!usableReserve(product.reserve_quantity)&&usableReserve(product.reserve_quantity_count))product.reserve_quantity=Number(product.reserve_quantity_count);
-  if(!usableReserve(product.reserve_quantity)){
+  const endpoint=`/api/products/${encodeURIComponent(productId)}`;
+  async function readProduct(url){
+    const data=await sc(url,{headers:{'Cache-Control':'no-cache'}});
+    const product=data.product||data;
+    if(String(product?.id||'')!==String(productId))throw Error('SellerChamp did not return the requested Product detail.');
+    return product;
+  }
+  function reserveCount(value){
+    if(typeof value!=='number'&&(typeof value!=='string'||!value.trim()))return null;
+    const count=Number(value);
+    return Number.isSafeInteger(count)&&count>=0?count:null;
+  }
+  let product;
+  try{
+    product=await readProduct(endpoint);
+  }catch{
+    product=await readProduct(endpoint+'.json');
+    return {...product,reserve_quantity:reserveCount(product.reserve_quantity)};
+  }
+  let count=reserveCount(product.reserve_quantity);
+  if(count===null){
     try{
-      const detail=await sc(`/api/products/${encodeURIComponent(productId)}`,{headers:{'Cache-Control':'no-cache'}});
-      const alternate=detail.product||detail;
-      if(String(alternate.id)===String(productId)){const value=usableReserve(alternate.reserve_quantity)?alternate.reserve_quantity:alternate.reserve_quantity_count;if(usableReserve(value))product.reserve_quantity=Number(value);}
+      const alternate=await readProduct(endpoint+'.json');
+      count=reserveCount(alternate.reserve_quantity);
+      if(count!==null)return {...product,reserve_quantity:count,
+        reserve_quantity_location:alternate.reserve_quantity_location};
     }catch{}
   }
-  if(!usableReserve(product.reserve_quantity)){
-    // Catalog inventory exposes the reserve count under reserve_quantity_count.
-    try{
-      const locations=await sc(`/api/products/${encodeURIComponent(productId)}/inventory_locations`);
-      let count=null;
-      for(const location of new Set((locations.inventory_locations||[]).map(x=>x.location).filter(Boolean))){
-        for(let page=1;page<=20;page++){
-          const data=await sc(`/api/master_product_inventory_locations/items?location=${encodeURIComponent(location)}&page=${page}&page_size=250`);
-          if(!Array.isArray(data.items))break;
-          const matches=data.items.filter(x=>String(x.master_product_id||'')===String(productId));
-          for(const match of matches)if(usableReserve(match.reserve_quantity_count)){
-            const value=Number(match.reserve_quantity_count);
-            if(count!==null&&count!==value)throw Error('Conflicting catalog reserve counts');
-            count=value;
-          }
-          if(matches.length||data.items.length<250)break;
-        }
-      }
-      if(count!==null)product.reserve_quantity=count;
-    }catch{}
-  }
-  return product;
+  return {...product,reserve_quantity:count};
 }
 async function addAtLocation(product, inv, loc, qty){
   const row = inv.find(x=>String(x.location).toLowerCase()===String(loc).toLowerCase());

@@ -1,3 +1,33 @@
-const assert=require('assert/strict'),fs=require('fs'),vm=require('vm');
-const source=fs.readFileSync('modules/returns/server.js','utf8');const body=source.slice(source.indexOf('async function freshProduct('),source.indexOf('\nasync function addAtLocation'));
-(async()=>{for(const value of [0,1,7,undefined]){let calls=[];const ctx={sc:async url=>{calls.push(url);return {product:{id:'p',...(url.endsWith('.json')?{}:{reserve_quantity:value})}}}};vm.createContext(ctx);vm.runInContext(body,ctx);const p=await ctx.freshProduct('p');assert.equal(p.reserve_quantity,value);assert.equal(calls.length,value===undefined?3:2)}const ctx={sc:async()=>({product:{id:'p',reserve_quantity:0}})};vm.createContext(ctx);vm.runInContext(body,ctx);assert.equal((await ctx.freshProduct('p')).reserve_quantity,0);for(const catalog of [false,true]){const c={sc:async url=>{if(url.includes('master_product_inventory_locations'))return {items:[{master_product_id:'other',reserve_quantity_count:99},{master_product_id:'p',reserve_quantity_count:1}]};if(url.endsWith('inventory_locations'))return {inventory_locations:[{location:'C0831'}]};return {product:{id:'p',...(!catalog?{reserve_quantity_count:1}:{})}}}};vm.createContext(c);vm.runInContext(body,c);assert.equal((await c.freshProduct('p')).reserve_quantity,1)}console.log('Reserve detail tests passed: missing field fallback, real zero retained, nonzero returned, missing remains unknown.');})().catch(e=>{console.error(e);process.exitCode=1});
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const source = fs.readFileSync('modules/returns/server.js', 'utf8');
+const body = source.slice(source.indexOf('async function freshProduct('), source.indexOf('async function addAtLocation'));
+
+async function check(primary, alternate, expected) {
+  const calls = [];
+  const context = vm.createContext({
+    sc: async url => {
+      calls.push(url);
+      const response = url.endsWith('.json') ? alternate : primary;
+      if (!response) throw Error('Unavailable');
+      return {product: {id: 'p', ...response}};
+    }
+  });
+  vm.runInContext(body, context);
+  const product = await context.freshProduct('p');
+  assert.deepEqual([product.reserve_quantity, product.reserve_quantity_location], expected);
+  assert.equal(calls[0], '/api/products/p');
+  assert.ok(calls.every(url => /^\/api\/products\/p(?:\.json)?$/.test(url)));
+  if (primary?.reserve_quantity !== undefined) assert.equal(calls.length, 1);
+}
+
+(async () => {
+  await check({reserve_quantity: 1, reserve_quantity_location: 'C0831'}, null, [1, 'C0831']);
+  await check({reserve_quantity: 0}, {reserve_quantity: 7}, [0, undefined]);
+  await check({}, {reserve_quantity: '7', reserve_quantity_location: 'A2'}, [7, 'A2']);
+  await check(null, {reserve_quantity: 4}, [4, undefined]);
+  await check({quantity_available: 2, quantity_listed: 1, reserve_quantity_count: 0}, {}, [null, undefined]);
+  console.log('Returns reserve lookup passed.');
+})().catch(error => { console.error(error); process.exitCode = 1; });

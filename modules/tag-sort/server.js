@@ -89,9 +89,8 @@ let building=false,buildError='',activeProducts=[],activeBatches=[];
 let progress={phase:'idle',products:0,indexed_products:0,tagged_products:0,unique_tags:0,batches:0,rate_limited:0,waiting_seconds:0};
 
 function currentItems(){
-  const savedProducts=load(PRODUCT_INDEX).items,savedBatches=load(BATCH_INDEX).items;
-  const products=building&&activeProducts.length?activeProducts:savedProducts;
-  const batches=building&&progress.phase==='batches'?activeBatches:savedBatches;
+  const products=building&&activeProducts.length?activeProducts:load(PRODUCT_INDEX).items;
+  const batches=building&&progress.phase==='batches'?activeBatches:load(BATCH_INDEX).items;
   const removals=loadTagOverrides();return [...products.map(row=>applyTagOverrides(row,removals)),...batches];
 }
 
@@ -145,10 +144,14 @@ async function buildIndexes(){
       if(manifests.length<100)break;
     }
     write(BATCH_INDEX,{updated_at:new Date().toISOString(),includes_untagged:true,includes_listing_titles:true,includes_marketplace_accounts:true,items:batches},'tags');progress.phase='complete';
-  }catch(error){buildError=error.message||'Refresh failed.';progress.phase='error';throw error}finally{building=false}
+  }catch(error){buildError=error.message||'Refresh failed.';progress.phase='error';throw error}finally{
+    activeProducts=[];
+    activeBatches=[];
+    building=false;
+  }
 }
 
-app.get('/api/status',async(req,res)=>{try{if(!building)await sc('/api/marketplace_accounts');const p=load(PRODUCT_INDEX),b=load(BATCH_INDEX);res.json({ok:true,version:'1.15.0',building,error:buildError,progress,products:p.items.length,batches:b.items.length,updated_at:[p.updated_at,b.updated_at].filter(Boolean).sort().at(-1)||null})}catch(e){res.status(e.status||500).json({error:'Could not connect to SellerChamp.',details:e.data||e.message})}});
+app.get('/api/status',async(req,res)=>{try{if(!building)await sc('/api/marketplace_accounts');const p=load(PRODUCT_INDEX),b=load(BATCH_INDEX);res.json({ok:true,version:'1.16.0',building,error:buildError,progress,products:p.items.length,batches:b.items.length,updated_at:[p.updated_at,b.updated_at].filter(Boolean).sort().at(-1)||null})}catch(e){res.status(e.status||500).json({error:'Could not connect to SellerChamp.',details:e.data||e.message})}});
 app.get('/api/index-status',(req,res)=>res.json({building,error:buildError,progress}));
 app.get('/api/tags',(req,res)=>{
   const all=currentItems(),byTag=new Map();

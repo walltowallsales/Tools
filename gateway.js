@@ -15,12 +15,12 @@ const modules = [
   { slug: 'move', title: 'Item - Move or Update Qty', folder: 'location', port: 3101, version: 'v2.43' },
   { slug: 'inventory', title: 'Item - Inventory Verify', folder: 'inventory', port: 3102, version: 'v1.5' },
   { slug: 'auction', title: 'Item - Local Auction', folder: 'auction', port: 3103, version: 'v1.13' },
-  { slug: 'tags', title: 'Item - Sort Tags by Location', folder: 'tag-sort', port: 3106, version: 'v1.15' },
+  { slug: 'tags', title: 'Item - Sort Tags by Location', folder: 'tag-sort', port: 3106, version: 'v1.16' },
   { slug: 'floor', title: 'Item - Relocate FLOOR Items', folder: 'floor', port: 3108, version: 'v1.9' },
   { slug: 'freight-audit', title: 'Item - Freight Shipping Audit', folder: 'freight-audit', port: 3109, version: 'v1.4', data: 'freight-audit' },
   { slug: 'shipping', title: 'Shipping - Pick List', folder: 'pick', port: 3104, version: 'v39', data: 'pick' },
   { slug: 'consignment', title: 'Orders - Consignment', folder: 'consignment', port: 3107, version: 'v1.1', data: 'consignment' },
-  { slug: 'returns', title: 'Orders - Returns', folder: 'returns', port: 3105, version: 'v2.55', data: 'returns' }
+  { slug: 'returns', title: 'Orders - Returns', folder: 'returns', port: 3105, version: 'v2.56', data: 'returns' }
 ];
 
 const sharedToken = process.env.SELLERCHAMP_TOKEN || process.env.SELLERCHAMP_API_TOKEN || '';
@@ -94,7 +94,7 @@ app.post('/login', express.urlencoded({ extended: false }), (req, res) => {
   }
   res.status(401).type('html').send(loginPage('Incorrect PIN.'));
 });
-app.get('/health', (req, res) => res.json({ ok: true, suite: '1.61.0', modules: modules.map(m => m.slug) }));
+app.get('/health', (req, res) => res.json({ ok: true, suite: '1.62.0', modules: modules.map(m => m.slug) }));
 app.use((req, res, next) => {
   if (authorized(req)) return next();
   if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return res.status(401).json({ error: 'PIN required' });
