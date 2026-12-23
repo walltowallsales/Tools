@@ -12,6 +12,36 @@ module.exports=function({readDb,writeDb,getProductAndInventory,freshProduct,sc,a
    const {product,inv}=await getProductAndInventory(r);productLock='product:'+product.id;
    if(locks.has(productLock))throw Error('Another return is updating this product. Try again shortly.');locks.add(productLock);hasProductLock=true;
    let op=r.processing_operation;
+   if(input.verify_only===true){
+    // Separate, read-only SellerChamp path. Never fall through to inventory or reserve writes.
+    const saved=op||(mode==='reserve'?r.reserve_result:r.inventory_result);
+    if(!saved||(op&&op.mode!==mode)||!saved.location||saved.location!==input.previous_location)
+      throw Error('Saved action changed. Reopen the return.');
+    if(String(saved.product_id||r.product_id||'')!==String(product.id)||String(product.sku||'').trim()!==String(r.sku||'').trim())
+      throw Error('Check the saved product and SKU before verifying.');
+    const location=String(input.location||'').trim().toUpperCase();
+    const matches=inv.filter(row=>String(row.location||'').trim().toUpperCase()===location);
+    const added=number(saved.quantity_added??saved.qty??r.returned_qty);
+    if(!location||location===String(saved.location).trim().toUpperCase())throw Error('Use Recheck Saved Update for the original shelf.');
+    if(!Number.isSafeInteger(added)||added<1||!Number.isSafeInteger(input.count)||input.count<added)
+      throw Error('The total count must include all returned units.');
+    if(matches.length!==1||number(matches[0].quantity_available)!==input.count)
+      throw Error('SellerChamp does not show that exact total at '+location+'. Check the shelf and inventory records. No changes made.');
+    const reserve=number(product.reserve_quantity);
+    if(mode==='reserve'&&(reserve===null||reserve!==number(saved.expected_reserve)))
+      throw Error('Reserved quantity does not match the saved target. Review SellerChamp before archiving.');
+    const result={verified:true,archived:true,ok:true,mode,sku:r.sku,title:r.title,location,
+      previous_location:saved.location,quantity_added:added,quantity_available:input.count,
+      reserve_quantity:reserve,verified_at:now(),manual_location_verification:true};
+    save(id,x=>{
+      if(x.status==='archived')throw Error('Already archived.');
+      x.verified_completion=result;
+      // Keep the order shelf and original operation as an audit trail.
+      archiveRecord(x,'location_corrected_verified','Confirmed '+input.count+' at '+location+' instead of '+saved.location+'. No SellerChamp changes.');
+    });
+    return result;
+   }
+
    if(op&&op.mode!==mode)throw Error('This return already has a saved inventory action. Recheck that action before choosing a different one.');
    if(!op){
     if(mode==='reserve'&&r.inventory_result&&!r.reserve_result)throw Error('A normal inventory addition is already saved. Recheck Add to Inventory; do not add the same return again.');

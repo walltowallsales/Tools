@@ -22,8 +22,8 @@ $('#speakOrder').onclick=()=>{
 };
 
 $$('.tab').forEach(b=>b.onclick=()=>{$$('.tab').forEach(x=>x.classList.remove('active'));$$('.panel').forEach(x=>x.classList.remove('active'));b.classList.add('active');$('#'+b.dataset.tab).classList.add('active');if(b.dataset.tab==='back')loadQueue();if(b.dataset.tab==='archived')loadArchive()});
-(async()=>{try{const c=await api('/api/config');if(c.pinRequired&&!c.authenticated)$('#pinGate').classList.remove('hidden')}catch(e){$('#pinGate').classList.remove('hidden')}})();
-$('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('/api/pin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value})});if(j.ok){$('#pinError').textContent='';$('#pinGate').classList.add('hidden')}else $('#pinError').textContent='Incorrect PIN'};
+(async()=>{try{const c=await api('/api/config');if(c.pinRequired&&!c.authenticated)$('#pinGate').classList.remove('hidden');else refreshCount()}catch(e){$('#pinGate').classList.remove('hidden')}})();
+$('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('/api/pin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin:$('#pin').value})});if(j.ok){$('#pinError').textContent='';$('#pinGate').classList.add('hidden');refreshCount()}else $('#pinError').textContent='Incorrect PIN'};
 $('#cancelSpeakOrder').onclick=()=>{if(orderSpeechRecognition){try{orderSpeechRecognition.abort()}catch{}}$('#cancelSpeakOrder').classList.add('hidden');$('#speakOrder').textContent='🎤 Speak Order';$('#orderInput').focus();};
 $('#findOrder').onclick=async()=>{
   try{
@@ -53,7 +53,7 @@ function cond(p){
 }
 function itemRemarks(p){return String(p?.item_remarks??'').trim()}
 function renderOrder(o){$('#orderResults').innerHTML=(o.items||[]).map((it,i)=>`<div class="card"><h2>${esc(it.title)}</h2><div class="meta"><div><b>Order:</b> ${esc(o.order_number)}</div><div><b>SKU:</b> ${esc(it.sku)}</div><div><b>eBay Condition:</b> ${esc(cond(it.product))} - ${esc(itemRemarks(it.product)||'No Item Remarks')}</div><div><b>Qty Ordered:</b> ${esc(it.quantity)}</div><div><b>Condition:</b> ${esc(cond(it.product))}</div></div><div class="links">${it.sellerchamp_url?`<a target="_blank" href="${esc(it.sellerchamp_url)}">View in SellerChamp</a>`:''}${it.ebay_url?`<a target="_blank" href="${esc(it.ebay_url)}">View on eBay</a>`:''}</div><form class="intakeForm" data-i="${i}"><label>Quantity Returned</label><input name="returned_qty" inputmode="numeric" type="number" min="1" value="1"><label>Photos (up to 6)</label><input name="photos" type="file" accept="image/*" capture="environment" multiple><label>What should be done with it?</label><div class="choices"><label class="choice"><input type="radio" name="disposition" value="return_inventory" checked><div><span>Return to Inventory</span><div class="hint">Same condition as existing stock.</div></div></label><label class="choice"><input type="radio" name="disposition" value="reserve_inventory"><div><span>Put in Reserve</span><div class="hint">Keep it in stock but unavailable until released later.</div></div></label><label class="choice"><input type="radio" name="disposition" value="duplicate_product"><div><span>CREATE A NEW ITEM</span><div class="hint">Substantially different condition.</div></div></label></div><label>Observations / Notes / Special Instructions</label><textarea name="notes" placeholder="Describe what you found and what should be done."></textarea><button type="submit">Save Return & Create Printable PDF</button><p class="msg"></p></form><div class="location">LOCATION: ${esc(it.location||'NO LOCATION')}</div></div>`).join('');$$('.intakeForm').forEach(f=>f.onsubmit=saveReturn)}
-async function saveReturn(e){e.preventDefault();const f=e.currentTarget,it=currentOrder.items[Number(f.dataset.i)],fd=new FormData(f);if([...fd.getAll('photos')].filter(x=>x?.size).length>6){f.querySelector('.msg').textContent='Maximum 6 photos.';return}Object.entries({order_number:currentOrder.order_number,order_id:currentOrder.id,marketplace_account_id:currentOrder.marketplace_account_id,marketplace:currentOrder.marketplace,order_item_id:it.order_item_id,sku:it.sku,title:it.title,product_id:it.product?.id||it.product_id||'',marketplace_id:it.product?.marketplace_id||'',original_condition:cond(it.product),item_remarks:itemRemarks(it.product),location:it.location||'',sellerchamp_url:it.sellerchamp_url||'',ebay_url:it.ebay_url||''}).forEach(([k,v])=>fd.append(k,v));try{f.querySelector('.msg').textContent='Saving…';const j=await api('/api/returns',{method:'POST',body:fd});f.querySelector('.msg').innerHTML=`<span class="success">Saved.</span><a class="pdf-button" target="_blank" href="${j.pdf_url}">Open / Print PDF</a>`}catch(err){f.querySelector('.msg').textContent=err.message}}
+async function saveReturn(e){e.preventDefault();const f=e.currentTarget,it=currentOrder.items[Number(f.dataset.i)],fd=new FormData(f);if([...fd.getAll('photos')].filter(x=>x?.size).length>6){f.querySelector('.msg').textContent='Maximum 6 photos.';return}Object.entries({order_number:currentOrder.order_number,order_id:currentOrder.id,marketplace_account_id:currentOrder.marketplace_account_id,marketplace:currentOrder.marketplace,order_item_id:it.order_item_id,sku:it.sku,title:it.title,product_id:it.product?.id||it.product_id||'',marketplace_id:it.product?.marketplace_id||'',original_condition:cond(it.product),item_remarks:itemRemarks(it.product),location:it.location||'',sellerchamp_url:it.sellerchamp_url||'',ebay_url:it.ebay_url||''}).forEach(([k,v])=>fd.append(k,v));try{f.querySelector('.msg').textContent='Saving…';const j=await api('/api/returns',{method:'POST',body:fd});refreshCount();f.querySelector('.msg').innerHTML=`<span class="success">Saved.</span><a class="pdf-button" target="_blank" href="${j.pdf_url}">Open / Print PDF</a>`}catch(err){f.querySelector('.msg').textContent=err.message}}
 
 let archivedRows=[];
 const combinedNotes=r=>[r.observed_condition,r.notes].filter(v=>String(v||'').trim()).join('\n\n');
@@ -70,14 +70,14 @@ async function loadArchive(){
 }
 function renderArchiveList(){
   const q=String($('#archiveSearch')?.value||'').trim().toLowerCase();
-  const rows=archivedRows.filter(r=>!q||[r.order_number,r.sku,r.title,r.location,r.notes,r.observed_condition,r.disposition].some(v=>String(v||'').toLowerCase().includes(q)));
-  $('#archiveQueue').innerHTML=rows.length?rows.map(r=>`<div class="queue-row archived-row"><strong>${esc(r.location||'NO LOC')}</strong><div><b>${esc(r.sku)}</b><br>${esc(r.title)}<br><span class="badge">${esc(dispositionLabel(r.disposition))}</span><br><span class="hint">Archived ${esc(when(r.archived_at))}</span></div><button onclick="showArchived('${r.id}')">Review</button></div>`).join(''):'<p>No archived returns found.</p>';
+  const rows=archivedRows.filter(r=>!q||[r.order_number,r.sku,r.title,r.location,r.verified_completion?.location,r.notes,r.observed_condition,r.disposition].some(v=>String(v||'').toLowerCase().includes(q)));
+  $('#archiveQueue').innerHTML=rows.length?rows.map(r=>`<div class="queue-row archived-row"><strong>${esc(r.verified_completion?.location||r.location||'NO LOC')}</strong><div><b>${esc(r.sku)}</b><br>${esc(r.title)}<br><span class="badge">${esc(dispositionLabel(r.disposition))}</span><br><span class="hint">Archived ${esc(when(r.archived_at))}</span></div><button onclick="showArchived('${r.id}')">Review</button></div>`).join(''):'<p>No archived returns found.</p>';
 }
 window.showArchived=async id=>{
   try{
     const r=(await api('/api/returns/'+id)).return;
     const hist=(r.history||[]).slice().reverse().map(h=>`<div class="history-row"><b>${esc(when(h.at))}</b><br>${esc(h.action||'')}<br><span class="hint">${esc(h.details||'')}</span></div>`).join('')||'<p>No processing history recorded.</p>';
-    $('#archiveDetail').innerHTML=`<div class="card"><div class="row spread"><div><h2>${esc(r.title)}</h2><span class="badge">ARCHIVED</span></div><div class="hint">${esc(when(r.archived_at))}</div></div><div class="meta"><div><b>Order:</b> ${esc(r.order_number)}</div><div><b>SKU:</b> ${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}"><b>${esc(r.sku)}</b></a>`:esc(r.sku)}</div><div><b>Qty Returned:</b> ${esc(r.returned_qty)}</div><div><b>Location:</b> ${esc(r.location)}</div><div><b>Original Condition:</b> ${esc(r.original_condition)}</div><div><b>Front Decision:</b> ${esc(dispositionLabel(r.disposition))}</div><div><b>Status:</b> Archived</div></div><h3>Observations / Notes / Special Instructions</h3><p>${esc(combinedNotes(r)||'None')}</p><div class="photos">${(r.photos||[]).map(p=>`<img src="${esc(p)}">`).join('')}</div><div class="links"><a class="pdf-button" target="_blank" href="/api/returns/${r.id}/pdf">Open / Print PDF</a>${r.sku?`<a target="_blank" href="https://app2.sellerchamp.com/products?utf8=%E2%9C%93&listings_filter=all&product%5Bmarketplace_manually_removed%5D=false&product%5Bquery%5D=${encodeURIComponent(r.sku)}&product%5Bquery_comparison%5D=&product%5Bquery_field%5D=&product%5Bstatus%5D=&product%5Bitem_condition%5D=all&per_page=50">View in SellerChamp</a>`:''}${r.ebay_url?`<a target="_blank" href="${esc(r.ebay_url)}">eBay</a>`:''}</div><div class="row"><button class="secondary" onclick="restoreArchived('${r.id}')">Move Back to Warehouse</button><button class="danger" onclick="deleteArchived('${r.id}')">Delete Archived Record</button></div></div><div class="card"><h2>Processing History</h2>${hist}</div>`;
+    $('#archiveDetail').innerHTML=`<div class="card"><div class="row spread"><div><h2>${esc(r.title)}</h2><span class="badge">ARCHIVED</span></div><div class="hint">${esc(when(r.archived_at))}</div></div><div class="meta"><div><b>Order:</b> ${esc(r.order_number)}</div><div><b>SKU:</b> ${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}"><b>${esc(r.sku)}</b></a>`:esc(r.sku)}</div><div><b>Qty Returned:</b> ${esc(r.returned_qty)}</div><div><b>Order Location:</b> ${esc(r.location)}</div>${r.verified_completion?.location?`<div><b>Verified Location:</b> ${esc(r.verified_completion.location)}</div>`:''}<div><b>Original Condition:</b> ${esc(r.original_condition)}</div><div><b>Front Decision:</b> ${esc(dispositionLabel(r.disposition))}</div><div><b>Status:</b> Archived</div></div><h3>Observations / Notes / Special Instructions</h3><p>${esc(combinedNotes(r)||'None')}</p><div class="photos">${(r.photos||[]).map(p=>`<img src="${esc(p)}">`).join('')}</div><div class="links"><a class="pdf-button" target="_blank" href="/api/returns/${r.id}/pdf">Open / Print PDF</a>${r.sku?`<a target="_blank" href="https://app2.sellerchamp.com/products?utf8=%E2%9C%93&listings_filter=all&product%5Bmarketplace_manually_removed%5D=false&product%5Bquery%5D=${encodeURIComponent(r.sku)}&product%5Bquery_comparison%5D=&product%5Bquery_field%5D=&product%5Bstatus%5D=&product%5Bitem_condition%5D=all&per_page=50">View in SellerChamp</a>`:''}${r.ebay_url?`<a target="_blank" href="${esc(r.ebay_url)}">eBay</a>`:''}</div><div class="row"><button class="secondary" onclick="restoreArchived('${r.id}')">Move Back to Warehouse</button><button class="danger" onclick="deleteArchived('${r.id}')">Delete Archived Record</button></div></div><div class="card"><h2>Processing History</h2>${hist}</div>`;
     $('#archiveDetail').scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){$('#archiveDetail').innerHTML=`<div class="card error">${esc(e.message)}</div>`}
 };
@@ -92,7 +92,7 @@ window.restoreArchived=async id=>{
   if(!confirm('Move this archived return back to 2. Process Returns?'))return;
   try{
     await api(`/api/returns/${id}/restore-to-process`,{method:'POST'});
-    $('#archiveDetail').innerHTML=''; await loadArchive();
+    $('#archiveDetail').innerHTML='';refreshCount(); await loadArchive();
     alert('Return moved back to 2. Process Returns.');
   }catch(e){alert(e.message)}
 };
@@ -108,8 +108,27 @@ $('#purgeArchive').onclick=async()=>{
 $('#refreshQueue').onclick=loadQueue;
 let queueRows=[];
 $('#queueSearch').addEventListener('input',renderQueue);
-async function loadQueue(){const savedY=window.scrollY;try{const j=await api('/api/returns');queueRows=j.returns||[];renderQueue();requestAnimationFrame(()=>window.scrollTo({top:savedY,behavior:'instant'}))}catch(e){$('#queue').innerHTML=`<p class="error">${esc(e.message)}</p>`}}
-function renderQueue(){const q=$('#queueSearch').value.trim().toLowerCase();const filtered=queueRows.filter(r=>!q||[r.sku,r.title].some(v=>String(v||'').toLowerCase().includes(q)));const count=filtered.length;$('#queue').innerHTML=`<div style="background:#172238;color:#fff;border-radius:16px;padding:14px 18px;margin-bottom:16px;text-align:center;font-size:24px;font-weight:900">Returns to Process: ${count}${q?` (${queueRows.length} total)`: ''}</div>`+(count?filtered.map(r=>`<div class="queue-row" style="border-bottom:6px solid #172238;padding-bottom:28px;margin-bottom:28px"><div style="grid-column:1 / -1;display:block;width:100%;box-sizing:border-box;background:#fff3b0;border:3px solid #d39a00;border-radius:12px;padding:10px 14px;margin:0 0 12px 0;font-size:21px;line-height:1.25;font-weight:900;text-align:left"><span style="font-size:14px;letter-spacing:.04em;margin-right:8px">LOCATION:</span><span>${esc(r.location||'NO LOC')}</span></div><div style="grid-column:1 / -1;clear:both">${r.photos&&r.photos[0]?`<img src="${esc(r.photos[0])}" alt="Return photo" style="display:block;width:76px;height:76px;object-fit:cover;border-radius:10px;margin-bottom:10px">`:''}<div><b>Order: ${esc(r.order_number)}</b><br>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}" style="font-weight:800">SKU: ${esc(r.sku)}</a>`:`<b>SKU: ${esc(r.sku)}</b>`}<br>${esc(r.title)}<br><span class="badge">${esc(r.disposition==='return_inventory'?'Return to Inventory':r.disposition==='reserve_inventory'?'Put in Reserve':r.disposition==='duplicate_product'?'CREATE A NEW ITEM':r.disposition)}</span>${r.status==='verification_pending'?'<p class="error">Update saved — verification needed. Open to recheck.</p>':''}</div></div><div class="warehouse-actions" style="grid-column:1 / -1"><button onclick="showReturn('${r.id}')">Open</button><button class="archive-only" onclick="archiveOnly('${r.id}')">Archive</button><button class="danger" onclick="deleteReturn('${r.id}','${esc(r.sku)}')">Delete</button></div></div>`).join(''):'<p>No returns waiting.</p>')}
+let countRequest=0;
+function displayCount(n){
+ const badge=$('#warehouseCount');
+ badge.textContent=String(n);
+ badge.dataset.empty=String(n===0);
+ badge.setAttribute('aria-label',n+' returns left to process');
+}
+async function refreshCount(){
+ const request=++countRequest;
+ try{
+  const {count}=await api('/api/returns/count/open');
+  if(request===countRequest)displayCount(count);
+ }catch{if(request===countRequest){const badge=$('#warehouseCount');badge.textContent='?';badge.dataset.empty='false';badge.setAttribute('aria-label','Return count unavailable')}}
+}
+function syncCount(){
+ if(!document.hidden&&$('#pinGate').classList.contains('hidden'))refreshCount();
+}
+document.addEventListener('visibilitychange',syncCount);
+setInterval(syncCount,60000);
+async function loadQueue(){const request=++countRequest;const savedY=window.scrollY;try{const j=await api('/api/returns');queueRows=j.returns||[];if(request===countRequest)displayCount(queueRows.length);renderQueue();requestAnimationFrame(()=>window.scrollTo({top:savedY,behavior:'instant'}))}catch(e){$('#queue').innerHTML=`<p class="error">${esc(e.message)}</p>`}}
+function renderQueue(){const q=$('#queueSearch').value.trim().toLowerCase();const filtered=queueRows.filter(r=>!q||[r.sku,r.title].some(v=>String(v||'').toLowerCase().includes(q)));const count=filtered.length;$('#queue').innerHTML=(count?filtered.map(r=>`<div class="queue-row" style="border-bottom:6px solid #172238;padding-bottom:28px;margin-bottom:28px"><div style="grid-column:1 / -1;display:block;width:100%;box-sizing:border-box;background:#fff3b0;border:3px solid #d39a00;border-radius:12px;padding:10px 14px;margin:0 0 12px 0;font-size:21px;line-height:1.25;font-weight:900;text-align:left"><span style="font-size:14px;letter-spacing:.04em;margin-right:8px">LOCATION:</span><span>${esc(r.location||'NO LOC')}</span></div><div style="grid-column:1 / -1;clear:both">${r.photos&&r.photos[0]?`<img src="${esc(r.photos[0])}" alt="Return photo" style="display:block;width:76px;height:76px;object-fit:cover;border-radius:10px;margin-bottom:10px">`:''}<div><b>Order: ${esc(r.order_number)}</b><br>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}" style="font-weight:800">SKU: ${esc(r.sku)}</a>`:`<b>SKU: ${esc(r.sku)}</b>`}<br>${esc(r.title)}<br><span class="badge">${esc(r.disposition==='return_inventory'?'Return to Inventory':r.disposition==='reserve_inventory'?'Put in Reserve':r.disposition==='duplicate_product'?'CREATE A NEW ITEM':r.disposition)}</span>${r.status==='verification_pending'?'<p class="error">Update saved — verification needed. Open to recheck.</p>':''}</div></div><div class="warehouse-actions" style="grid-column:1 / -1"><button onclick="showReturn('${r.id}')">Open</button><button class="archive-only" onclick="archiveOnly('${r.id}')">Archive</button><button class="danger" onclick="deleteReturn('${r.id}','${esc(r.sku)}')">Delete</button></div></div>`).join(''):'<p>No returns waiting.</p>')}
 
 window.deleteReturn=async(id,sku)=>{
   if(!confirm(`Delete return ${sku||''}?\n\nThis permanently deletes the return record and its stored photos. This cannot be undone.\n\nPress OK only if you intended to delete this record.`))return;
@@ -138,10 +157,10 @@ window.showReturn=async id=>{$('#detail').innerHTML='<p>Loading return and curre
       <div><b>Order Location:</b> ${esc(orderLoc||'NO LOC')}</div>
       <div style="margin-top:6px"><b>On Hand:</b> ${esc(totalOnHand)}</div>
       <div style="margin-top:6px"><b>Current Location:</b> ${esc(currentLocs)}</div>
-      <div style="margin-top:6px"><b>Current Quantity in Reserve:</b> ${esc(currentReserve)}</div><button class="secondary" onclick="reserveDiagnostic('${r.id}')">Check Reserve Data</button><div id="reserveDiagnostic"></div>
+      <div style="margin-top:6px"><b>Current Quantity in Reserve:</b> ${esc(currentReserve)}</div>
     </div>
   </div>`;
-}catch(e){inventory=`<div class="card error">${esc(e.message)}</div>`}$('#detail').innerHTML=`<div class="card"><h2>${esc(r.title)}</h2><div class="meta"><div><b>Order:</b> ${esc(r.order_number)}</div><div><b>SKU:</b> ${esc(r.sku)}</div><div><b>Qty:</b> ${esc(r.returned_qty)}</div><div><b>Location:</b> ${esc(r.location)}</div></div><h3>Observations / Notes / Special Instructions</h3><p>${esc(combinedNotes(r)||'None')}</p><div class="photos">${r.photos.map(p=>`<img src="${esc(p)}">`).join('')}</div><div class="links"><a class="pdf-button" target="_blank" href="/api/returns/${r.id}/pdf">Open / Print PDF</a>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}">Open in SellerChamp</a>`:''}${r.ebay_url?`<a target="_blank" href="${esc(r.ebay_url)}">eBay</a>`:''}</div></div>${inventory}${processPanel(r)}`;setupProcessing(r,snapshot);try{
+}catch(e){inventory=`<div class="card error">${esc(e.message)}</div>`}$('#detail').innerHTML=`<div class="card"><h2>${esc(r.title)}</h2><div class="meta"><div><b>Order:</b> ${esc(r.order_number)}</div><div><b>SKU:</b> ${esc(r.sku)}</div><div><b>Qty:</b> ${esc(r.returned_qty)}</div><div><b>Order Location:</b> ${esc(r.location)}</div></div><h3>Observations / Notes / Special Instructions</h3><p>${esc(combinedNotes(r)||'None')}</p><div class="photos">${r.photos.map(p=>`<img src="${esc(p)}">`).join('')}</div><div class="links"><a class="pdf-button" target="_blank" href="/api/returns/${r.id}/pdf">Open / Print PDF</a>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}">Open in SellerChamp</a>`:''}${r.ebay_url?`<a target="_blank" href="${esc(r.ebay_url)}">eBay</a>`:''}</div></div>${inventory}${processPanel(r)}`;setupProcessing(r,snapshot);try{
   const st=await api(`/api/returns/${id}/listing-status`);
   const el=$('#normalListingStatus');
   if(el){
@@ -163,19 +182,33 @@ function processPanel(r){
 <section class="action-panel new" id="action-new" hidden><label for="newSku">New SKU</label><input id="newSku" value="${esc(r.sku)}-RET"><label for="newTitle">Title</label><input id="newTitle" value="${esc(r.title)}"><label for="newCondition">Condition</label><select id="newCondition"><option value="like_new">Like New</option><option value="very_good">Very Good</option><option value="good">Good</option><option value="acceptable">Acceptable</option><option value="refurbished">Refurbished</option><option value="salvage">Salvage</option></select><label for="newRemarks">Item Remarks</label><textarea id="newRemarks">${esc(r.notes)}</textarea><label for="newLoc">Location</label><input id="newLoc" value="${esc(r.location)}"><label for="newQty">Quantity</label><input id="newQty" type="number" value="${esc(r.returned_qty)}"><label for="newPrice">Price</label><input id="newPrice" type="number" step="0.01" placeholder="Price"><button onclick="doDuplicate('${r.id}')">Create & Activate Listing</button></section>
 `+'</div>';
 }
+function defaultShelf(rows,order){
+ if(!Array.isArray(rows))return '';
+ const stocked=rows.filter(row=>Number(row.quantity_available)>0);
+ const choices=[...new Set((stocked.length?stocked:rows).map(row=>String(row.location||'').trim().toUpperCase()).filter(Boolean))];
+ return choices.length>1?'':choices[0]||order||'';
+}
 function setupProcessing(r,snapshot){
  const original=({return_inventory:'normal',reserve_inventory:'reserve',duplicate_product:'new'})[r.disposition];
  const op=r.processing_operation;
  const saved=op?.mode||(r.reserve_result?'reserve':r.inventory_result?'normal':null);
  const product=snapshot?.product;
  const tabs=$$('.action-tabs button');
+ const shelf=defaultShelf(snapshot?.inv,r.location);
+ if(!saved){
+   for(const id of ['normalLoc','reserveLoc','reserveNote','newLoc']){
+     const field=$('#'+id);
+     field.value=shelf;
+     field.placeholder='Enter destination location';
+   }
+ }
  const zero=$('#confirmEmpty');
  $('#zeroLabel').hidden=!!saved||!product?.can_confirm_empty||product.sku!==r.sku;
  if(product?.reserve_quantity_location)$('#reserveNote').value=product.reserve_quantity_location;
  function preview(mode){
    const panel=$('#action-'+mode),out=panel.querySelector('output');
    if(!out)return;
-   if(saved){out.textContent='Rechecking the saved update. Quantity will not be added again.';return}
+   if(saved){out.textContent='Saved update at '+(op?.location||r.reserve_result?.location||r.inventory_result?.location)+'. Recheck this shelf or verify a different shelf below.';return}
    const loc=$('#'+mode+'Loc').value.trim().toLowerCase(),qty=Number($('#'+mode+'Qty').value);
    const rows=snapshot?.inv?.filter(x=>String(x.location||'').trim().toLowerCase()===loc);
    const before=rows?.length===0?0:rows?.[0]?.quantity_available;
@@ -202,12 +235,42 @@ function setupProcessing(r,snapshot){
    const panel=$('#action-'+key);
    panel.oninput=()=>preview(key);
    if(saved===key){
-     if(op){$('#'+key+'Loc').value=op.location;$('#'+key+'Qty').value=op.quantity_added;$('#reserveNote').value=op.reserve_location||op.location}
+     const savedData=op||r.reserve_result||r.inventory_result;
+     $('#'+key+'Loc').value=savedData.location;
+     $('#'+key+'Qty').value=savedData.quantity_added??savedData.qty??r.returned_qty;
+     $('#reserveNote').value=savedData.reserve_location||savedData.location;
      panel.querySelectorAll('input').forEach(el=>el.disabled=true);
      panel.querySelector('button').textContent='Recheck Saved Update';
    }
  }
  select(saved||original||'normal');
+ if(saved&&snapshot&&typeof document!=='undefined'){
+   const previous=op||r.reserve_result||r.inventory_result;
+   const box=document.createElement('details');
+   box.className='verify-shelf';
+   box.innerHTML=`<summary>Already restocked at a different location?</summary>
+    <p>Saved location: <b>${esc(previous.location)}</b>. Count all units at the actual shelf, including this return. Check that the return was counted only once in SellerChamp.</p>
+    <label for="actualShelf">Actual location</label><input id="actualShelf" value="${esc(shelf)}">
+    <label for="actualCount">Total units now at this location</label><input id="actualCount" type="number" min="1" inputmode="numeric">
+    <p>This checks SellerChamp and corrects the return record only. No stock will be added or moved.</p>
+    <button type="button">Verify Location &amp; Archive</button>
+    <p class="error" role="alert"></p>`;
+   $('#action-'+saved).appendChild(box);
+   const button=box.querySelector('button');
+   button.onclick=async()=>{
+     if(returnActionBusy)return;
+     const location=$('#actualShelf').value.trim(),count=Number($('#actualCount').value);
+     if(!location||!Number.isSafeInteger(count)||count<1){box.querySelector('.error').textContent='Enter a shelf and a positive whole count.';return}
+     if(!confirm('Confirm '+r.sku+' is already restocked once and you counted '+count+' total at '+location+'. Verify and archive without changing SellerChamp?'))return;
+     returnActionBusy=true;button.disabled=true;
+     try{
+       const result=await api('/api/returns/'+r.id+'/'+(saved==='reserve'?'add-reserve':'add-inventory'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({verify_only:true,location,count,previous_location:previous.location})});
+       if(!result.archived||!result.verified)throw Error('Verification incomplete.');
+       $('#returnDialog').close();await loadQueue();alert('Verified and archived at '+result.location+'. No inventory changed.');
+     }catch(e){box.querySelector('.error').textContent=e.message}
+     finally{button.disabled=false;returnActionBusy=false}
+   };
+ }
 }
 let returnActionBusy=false;
 async function runVerifiedReturn(id,mode){
@@ -340,7 +403,7 @@ window.completeReserveArchive=async (id,loc)=>{
     showSignalMessage(await buildSignalText(id,j.sku||'',j.location||loc||'',j.title||''));
   }catch(e){$('#processMsg').textContent=e.message}
 };
-window.doDuplicate=async id=>{if(returnActionBusy||!confirm('This will create and auto-submit a new SellerChamp/eBay listing. Continue?'))return;returnActionBusy=true;try{await api(`/api/returns/${id}/duplicate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sku:$('#newSku').value,title:$('#newTitle').value,item_condition:$('#newCondition').value,item_remarks:$('#newRemarks').value,location:$('#newLoc').value,qty:$('#newQty').value,retail_price:$('#newPrice').value})});alert('New listing submitted. This return has been archived.');$('#returnDialog').close();$('#detail').innerHTML='';await loadQueue();}catch(e){alert(e.message)}finally{returnActionBusy=false}};
+window.doDuplicate=async id=>{if(!$('#newLoc').value.trim())return alert('Enter a destination location.');if(returnActionBusy||!confirm('This will create and auto-submit a new SellerChamp/eBay listing. Continue?'))return;returnActionBusy=true;try{await api(`/api/returns/${id}/duplicate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sku:$('#newSku').value,title:$('#newTitle').value,item_condition:$('#newCondition').value,item_remarks:$('#newRemarks').value,location:$('#newLoc').value,qty:$('#newQty').value,retail_price:$('#newPrice').value})});alert('New listing submitted. This return has been archived.');$('#returnDialog').close();$('#detail').innerHTML='';await loadQueue();}catch(e){alert(e.message)}finally{returnActionBusy=false}};
 
 
 let directProduct=null;
@@ -441,12 +504,3 @@ $('#resultDialog').addEventListener('cancel',e=>{if(returnActionBusy)e.preventDe
 $('#returnDialog').addEventListener('cancel',e=>{if(returnActionBusy)e.preventDefault()});
 new MutationObserver(()=>{if($('#processMsg').textContent.trim()&&!$('#resultDialog').open)$('#resultDialog').showModal()}).observe($('#processMsg'),{childList:true,subtree:true,characterData:true});
 
-window.reserveDiagnostic=async id=>{
- const el=$('#reserveDiagnostic');el.textContent='Reading SellerChamp reserve fields…';
- try{
-  const result=await api(`/api/returns/${encodeURIComponent(id)}/reserve-diagnostic`);
-  el.innerHTML='<p>Copy this report and paste it into our chat.</p><textarea id="reserveDiagnosticText" readonly style="width:100%;min-height:220px;font-size:13px"></textarea><button id="copyReserveDiagnostic" class="secondary">Copy Reserve Report</button>';
-  const report=JSON.stringify(result,null,2);$('#reserveDiagnosticText').value=report;
-  $('#copyReserveDiagnostic').onclick=async()=>{try{await navigator.clipboard.writeText(report);$('#copyReserveDiagnostic').textContent='Copied';}catch{$('#reserveDiagnosticText').select();$('#copyReserveDiagnostic').textContent='Select and copy the report above';}};
- }catch(e){el.textContent=e.message;}
-};

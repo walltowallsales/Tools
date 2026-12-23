@@ -32,3 +32,9 @@
 #confirmEmpty{width:20px;height:20px;vertical-align:middle}
 .processing .action-panel button{margin-top:10px}
 @media(max-width:480px){.returnDialog .card{padding:12px}.warehouse-actions{grid-template-columns:5fr minmax(70px,3fr) minmax(58px,2fr)}}
+#warehouseCount{display:inline-block;background:#bc2031;color:white;min-width:1.65em;padding:0 .36em;line-height:1.65;border-radius:2em;font-weight:850}
+#warehouseCount[data-empty=true]{background:#117447}
+header nav .tab{white-space:nowrap;min-width:0;padding:10px 4px}
+@media(max-width:640px){header nav{display:grid;grid-template-columns:1fr 1fr}}
+.verify-shelf{margin-top:18px;padding:14px;border:1px solid #c5d3e4;border-radius:10px;background:#f5f8fc}
+.verify-shelf summary{cursor:pointer;font-weight:750;color:#144994}

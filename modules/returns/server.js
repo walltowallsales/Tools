@@ -236,6 +236,9 @@ app.get('/api/returns/check-order/:orderNumber', (req,res)=>{
   res.json({exists:!!r,record:r?{id:r.id,status:r.status,sku:r.sku,title:r.title,location:r.location,created_at:r.created_at,archived_at:r.archived_at||''}:null});
 });
 
+app.get('/api/returns/count/open',(req,res)=>{
+  res.set('Cache-Control','no-store').json({count:readDb().filter(r=>!['completed','archived'].includes(r.status)).length});
+});
 app.get('/api/returns', (req,res)=>{
   const rows = readDb().filter(r=>req.query.all==='1' || !['completed','archived'].includes(r.status));
   rows.sort((a,b)=>(a.location||'').localeCompare(b.location||'',undefined,{numeric:true,sensitivity:'base'}) || a.created_at.localeCompare(b.created_at));
@@ -366,43 +369,6 @@ app.get('/api/returns/:id/inventory', async(req,res)=>{ try{
   const quantity_on_hand=(rawTotal!==null && Number.isFinite(Number(rawTotal)))?Number(rawTotal):locationTotal;
   res.json({...data,quantity_on_hand});
 }catch(e){res.status(500).json({error:e.message});} });
-
-// Only expose field names, item identity and numeric inventory fields, never raw API payloads.
-function reserveDiagnosticFields(value,prefix='',out=[],depth=0){
-  if(depth>5||!value||typeof value!=='object')return out;
-  for(const [key,v] of Object.entries(value)){
-    if(/token|secret|password|authorization|cookie|email|address|phone/i.test(key))continue;
-    const field=prefix?prefix+'.'+key:key;
-    if(Array.isArray(v)){out.push({field,type:'array',length:v.length});continue;}
-    if(v&&typeof v==='object'){reserveDiagnosticFields(v,field,out,depth+1);continue;}
-    const row={field,type:v===null?'null':typeof v};
-    if(/reserve|reserved|quantity|count|stock/i.test(key)&&v!==null&&v!==''&&Number.isFinite(Number(v)))row.value=Number(v);
-    out.push(row);
-  }
-  return out;
-}
-app.get('/api/returns/:id/reserve-diagnostic',async(req,res)=>{
-  const r=readDb().find(x=>x.id===req.params.id);
-  if(!r)return res.status(404).json({error:'Return not found'});
-  const checks=[];
-  const inspect=async(label,url)=>{try{const data=await sc(url,{headers:{'Cache-Control':'no-cache'}});checks.push({lookup:label,ok:true,fields:reserveDiagnosticFields(data)});return data;}catch{checks.push({lookup:label,ok:false,error:'SellerChamp request failed'});return null;}};
-  let id=r.product_id;
-  const list=await inspect('SKU search',`/api/products?sku=${encodeURIComponent(r.sku||'')}&page=1&page_size=50`);
-  const matches=(list?.products||[]).filter(x=>String(x.sku||'').toLowerCase()===String(r.sku||'').toLowerCase());
-  checks.push({lookup:'Exact SKU matches',matches:matches.map(x=>({id:x.id,fields:reserveDiagnosticFields(x)}))});
-  if(!id&&matches.length===1)id=matches[0].id;
-  if(id){
-    await inspect('Product JSON detail',`/api/products/${encodeURIComponent(id)}.json`);
-    await inspect('Product detail',`/api/products/${encodeURIComponent(id)}`);
-    const locations=await inspect('Product locations',`/api/products/${encodeURIComponent(id)}/inventory_locations`);
-    const names=[...new Set([r.location,...(locations?.inventory_locations||[]).map(x=>x.location)].filter(Boolean))];
-    for(const location of names.slice(0,5)){
-      const data=await inspect('Catalog location '+location,`/api/master_product_inventory_locations/items?location=${encodeURIComponent(location)}&page=1&page_size=250`);
-      if(data?.items){const rows=data.items.filter(x=>String(x.master_product_id||'')===String(id)||String(x.catalogue_sku||x.sku||'').toLowerCase()===String(r.sku||'').toLowerCase());checks.push({lookup:'Matching catalog rows',matches:rows.map(x=>({fields:reserveDiagnosticFields(x)}))});}
-    }
-  }
-  res.json({version:'2.57',sku:r.sku,stored_product_id:r.product_id||null,checked_product_id:id||null,checks});
-});
 
 app.post('/api/returns/:id/archive-only',(req,res)=>{
   const db=readDb(), r=db.find(row=>row.id===req.params.id);
