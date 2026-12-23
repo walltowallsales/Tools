@@ -57,6 +57,7 @@ async function main() {
   source.get('/api/marketplace_accounts', (req,res) => res.json({marketplace_accounts:[]}));
   source.get('/api/products.json', (req,res) => {
     const page=Number(req.query.page||1);
+    if(req.query.sku==='220336651')return res.json({products:[{id:'sch',sku:'220336651',quantity_available:3},{id:'sq',sku:'220336651',quantity_available:0}]});
     if (req.query.sku === '42859' || req.query.sku === '2510-42859') {
       return res.json({products:[olderProduct]});
     }
@@ -145,6 +146,7 @@ async function main() {
     assert.deepStrictEqual(preview.shelves,["A0101"]);
     assert.equal(preview.status,'active');
     assert.equal((await fetch(base+'/api/lookup?code=2609-44261&productId=missing')).status,404);
+    response=await fetch(base+'/api/lookup?code=220336651&skipBatch=1');body=await response.json();assert.deepEqual(body.choices.map(p=>[p.id,p.quantity_available]),[['sch',3],['sq',0]]);
     console.log('Move search test passed: local index, live fallback, and live selected-product details.');
   } finally {
     child.kill('SIGTERM');

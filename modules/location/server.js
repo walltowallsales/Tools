@@ -392,7 +392,7 @@ async function lookupCatalog(code) {
   return null;
 }
 
-async function lookupLegacy(code) {
+async function lookupLegacy(code,choose=false) {
   const attempts = [
     `/api/products.json?sku=${encodeURIComponent(code)}&page=1&page_size=25`,
     `/api/products.json?upc=${encodeURIComponent(code)}&page=1&page_size=25`,
@@ -403,11 +403,23 @@ async function lookupLegacy(code) {
       const data = await scFetch(endpoint);
       const items = data.products || [];
       if (items.length) {
-        const exact = items.find(p => [
+        const matches = items.filter(p => [
           p.sku, p.upc, p.asin,
           ...(Array.isArray(p.variants) ? p.variants.flatMap(v => [v.sku, v.upc, v.barcode, v.asin]) : [])
         ].filter(Boolean).some(v => String(v).toLowerCase() === code.toLowerCase()));
+        const exact=matches[0];
         if (!exact) continue;
+        if(choose){
+          loadSearchIndex();
+          const key=code.toLowerCase();
+          const byId=new Map();
+          for(const row of searchIndex){
+            if(row.id && row.source!=='batch' && [row.sku,row.upc,row.asin].some(v=>String(v||'').trim().toLowerCase()===key))
+              byId.set(String(row.id),{...row,source:'product'});
+          }
+          for(const row of matches)if(row.id)byId.set(String(row.id),{...normalizeLegacyProduct(row),source:'product'});
+          if(byId.size>1)return {choices:[...byId.values()]};
+        }
         const exactVariant = (Array.isArray(exact.variants) ? exact.variants : []).find(v =>
           [v.sku, v.upc, v.barcode, v.asin].filter(Boolean).some(value => String(value).toLowerCase() === code.toLowerCase())
         );
@@ -604,7 +616,7 @@ app.get('/api/status', async (req, res) => {
     }
     res.json({
       ok: true,
-      version: '2.47.0',
+      version: '2.48.0',
       pinRequired: !!APP_PIN,
       accounts: [],
       search_index: {
@@ -729,7 +741,8 @@ app.get('/api/lookup', async (req, res) => {
   const productId = String(req.query.productId || '').trim();
   if (!code) return res.status(400).json({ error: 'Enter or scan an SKU/barcode.' });
   try {
-    let product = productId ? await lookupProductById(productId) : await lookupLegacy(code);
+    let product = productId ? await lookupProductById(productId) : await lookupLegacy(code,true);
+    if(product?.choices)return res.json(product);
     if(productId){
       if(!product||String(product.id)!==productId)return res.status(404).json({error:'Selected product unavailable. Refresh search.'});
       product.workflow='product';

@@ -6,7 +6,7 @@ vm.runInNewContext(server.slice(server.indexOf('function normalizeMasterProduct'
 assert(read('public/index.html').includes('id="listingStatus"'));
 for(const normalize of [ctx.normalizeLegacyProduct,ctx.normalizeMasterProduct]){
  for(const [value,label] of [['active','ACTIVE'],['Inactive','INACTIVE'],['not_listed','NOT LISTED'],[null,'UNKNOWN']]){
-  ctx.displayListingStatus(normalize({quantity_available:0,marketplace_status:value}));
+  ctx.displayListingStatus(normalize({quantity_available:0,marketplace_name:'ebay',marketplace_status:value}));
   assert.equal(badge.textContent,'eBay listing status: '+label);
   assert.equal(badge.dataset.state,label);
  }

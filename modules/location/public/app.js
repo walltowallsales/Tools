@@ -77,6 +77,7 @@ async function findItem(forceFullLookup=false,selectedProductId=''){
     // The first pass checks Products only, so partial text never triggers the
     // much slower Batch/Manifest scan. A selected result uses the full lookup.
     const data=await api(`/api/lookup?code=${encodeURIComponent(code)}${selectedProductId?`&productId=${encodeURIComponent(selectedProductId)}`:''}${forceFullLookup?'':'&skipBatch=1'}`);
+    if(data.choices)return renderTitleResults(data.choices);
     currentProduct=data.product; showProduct();
     if(state.rapid){ lookupState='destination'; $('toLocation').focus(); toast('Item found. Scan the destination location.'); }
   }catch(exactError){
@@ -88,6 +89,7 @@ async function findItem(forceFullLookup=false,selectedProductId=''){
       else{
         // Preserve exact lookup for items that exist only in an unsubmitted Batch.
         const full=await api(`/api/lookup?code=${encodeURIComponent(code)}`);
+        if(full.choices)return renderTitleResults(full.choices);
         currentProduct=full.product;showProduct();
         if(state.rapid){lookupState='destination';$('toLocation').focus();toast('Item found. Scan the destination location.');}
       }
@@ -101,7 +103,7 @@ let matchGeneration=0;
 function matchInfo(p,d,loading){
   const batch=p.source==='batch', id=batch?p.product_id:p.id;
   const safe=escapeHtml;
-  const market=d?.market||'eBay';
+  const market=d?.market||'Channel unknown';
   const status=String(d?.status||'Unknown').trim().replace(/[_-]/g,' ').toUpperCase();
   const line=(label,value)=>'<small>'+safe(label)+' <b>'+safe(value)+'</b></small>';
   const chip=(color,text)=>'<b class="match-chip '+color+'">'+safe(text)+'</b>';
@@ -127,6 +129,7 @@ function matchInfo(p,d,loading){
   const qty=d?d.stock:p.quantity_available;
   html+=line(d?'On hand:':'Last known qty:',qty??'Unknown')+
     line('Reserve:',(d?.reserve??'Unknown')+(d?.reserveShelf?' at '+d.reserveShelf:''));
+  if(!batch&&d?.stock===0&&d.shelves?.length===0)html+=chip('active','Out of stock · Add inventory');
   if(d?.condition)html+=line('Condition:',d.condition);
   if(d?.listing)html+=line('Listing ID:',d.listing);
   if(!d?.listing&&id)html+=line('Product ID:',id);
@@ -171,7 +174,7 @@ async function renderTitleResults(results){
 function displayListingStatus(p){
   const badge=$('listingStatus');
   const market=String(p.marketplace_name||'').trim();
-  const channel=!market||/^ebay/i.test(market)?'eBay':market;
+  const channel=/^ebay/i.test(market)?'eBay':market||'Marketplace';
   const status=String(p.marketplace_status||'').trim().toUpperCase().replace(/[_-]+/g,' ');
   const label=status||'UNKNOWN';
   badge.dataset.state=label;
@@ -182,6 +185,7 @@ function showProduct(){
   const p=currentProduct; $('productCard').classList.remove('hidden');
   const sku=p.sku||p.catalogue_sku||p.upc||'—';
   $('sku').textContent=`SKU  ${sku}`;
+  $('listingIdentity').textContent=p.workflow==='batch'?'':(p.marketplace_id?'Listing '+p.marketplace_id:'Product '+p.id)+' · On hand '+(p.quantity_available??'Unknown');
   $('title').textContent=p.title||'Untitled item';
   const productBtn=$('openProductBtn'), batchBtn=$('openBatchBtn');
   const skuForLink=p.sku||p.catalogue_sku||p.upc||'';
@@ -251,6 +255,13 @@ function showProduct(){
   }else{
     $('moveBtn').textContent=empty?'ADD TO INVENTORY':'MOVE ITEM';
     $('moveBtn').classList.remove('batch-open');
+  }
+  if(p.mode==='legacy'&&!isBatchWorkflow&&!empty&&!locations.length){
+    all.textContent='No source shelf found. Check the listing ID and quantity. Search again to choose another record for this SKU.';
+    $('moveSource').classList.add('hidden');
+    $('qtyControls').classList.add('hidden');
+    $('moveBtn').disabled=true;
+    $('moveBtn').textContent='NO SHELF TO MOVE FROM';
   }
   if(p.mode==='legacy'){$('moveAll').checked=true;$('qtyControls').title='Partial transfers require Catalog Sync.';}
   else $('qtyControls').title='';
@@ -375,7 +386,7 @@ async function restock(p){
   const location=$('toLocation').value.trim(),quantity=Number($('restockQty').value);
   if(!location)return toast('Enter or scan a shelf.','error');
   if(!Number.isSafeInteger(quantity)||quantity<1)return toast('Enter a positive whole quantity.','error');
-  if(!window.confirm('Add '+quantity+' of SKU '+p.sku+' to shelf '+location+'?'))return;
+  if(!window.confirm([p.title,p.marketplace_name,p.marketplace_id?'Listing '+p.marketplace_id:'Product '+p.id].filter(Boolean).join(' · ')+'\nAdd '+quantity+' of SKU '+p.sku+' to shelf '+location+'?'))return;
   addingStock=true;
   busy($('moveBtn'),true,'ADDING…');
   try{
