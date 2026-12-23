@@ -109,7 +109,7 @@ $('#refreshQueue').onclick=loadQueue;
 let queueRows=[];
 $('#queueSearch').addEventListener('input',renderQueue);
 async function loadQueue(){const savedY=window.scrollY;try{const j=await api('/api/returns');queueRows=j.returns||[];renderQueue();requestAnimationFrame(()=>window.scrollTo({top:savedY,behavior:'instant'}))}catch(e){$('#queue').innerHTML=`<p class="error">${esc(e.message)}</p>`}}
-function renderQueue(){const q=$('#queueSearch').value.trim().toLowerCase();const filtered=queueRows.filter(r=>!q||[r.sku,r.title].some(v=>String(v||'').toLowerCase().includes(q)));const count=filtered.length;$('#queue').innerHTML=`<div style="background:#172238;color:#fff;border-radius:16px;padding:14px 18px;margin-bottom:16px;text-align:center;font-size:24px;font-weight:900">Returns to Process: ${count}${q?` (${queueRows.length} total)`: ''}</div>`+(count?filtered.map(r=>`<div class="queue-row" style="border-bottom:6px solid #172238;padding-bottom:28px;margin-bottom:28px"><div style="grid-column:1 / -1;display:block;width:100%;box-sizing:border-box;background:#fff3b0;border:3px solid #d39a00;border-radius:12px;padding:10px 14px;margin:0 0 12px 0;font-size:21px;line-height:1.25;font-weight:900;text-align:left"><span style="font-size:14px;letter-spacing:.04em;margin-right:8px">LOCATION:</span><span>${esc(r.location||'NO LOC')}</span></div><div style="grid-column:1 / -1;clear:both">${r.photos&&r.photos[0]?`<img src="${esc(r.photos[0])}" alt="Return photo" style="display:block;width:76px;height:76px;object-fit:cover;border-radius:10px;margin-bottom:10px">`:''}<div><b>Order: ${esc(r.order_number)}</b><br>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}" style="font-weight:800">SKU: ${esc(r.sku)}</a>`:`<b>SKU: ${esc(r.sku)}</b>`}<br>${esc(r.title)}<br><span class="badge">${esc(r.disposition==='return_inventory'?'Return to Inventory':r.disposition==='reserve_inventory'?'Put in Reserve':r.disposition==='duplicate_product'?'CREATE A NEW ITEM':r.disposition)}</span>${r.status==='verification_pending'?'<p class="error">Update saved — verification needed. Open to recheck.</p>':''}</div></div><div class="row" style="grid-column:1 / -1"><button onclick="showReturn('${r.id}')">Open</button><button class="danger" onclick="deleteReturn('${r.id}','${esc(r.sku)}')">Delete</button></div></div>`).join(''):'<p>No returns waiting.</p>')}
+function renderQueue(){const q=$('#queueSearch').value.trim().toLowerCase();const filtered=queueRows.filter(r=>!q||[r.sku,r.title].some(v=>String(v||'').toLowerCase().includes(q)));const count=filtered.length;$('#queue').innerHTML=`<div style="background:#172238;color:#fff;border-radius:16px;padding:14px 18px;margin-bottom:16px;text-align:center;font-size:24px;font-weight:900">Returns to Process: ${count}${q?` (${queueRows.length} total)`: ''}</div>`+(count?filtered.map(r=>`<div class="queue-row" style="border-bottom:6px solid #172238;padding-bottom:28px;margin-bottom:28px"><div style="grid-column:1 / -1;display:block;width:100%;box-sizing:border-box;background:#fff3b0;border:3px solid #d39a00;border-radius:12px;padding:10px 14px;margin:0 0 12px 0;font-size:21px;line-height:1.25;font-weight:900;text-align:left"><span style="font-size:14px;letter-spacing:.04em;margin-right:8px">LOCATION:</span><span>${esc(r.location||'NO LOC')}</span></div><div style="grid-column:1 / -1;clear:both">${r.photos&&r.photos[0]?`<img src="${esc(r.photos[0])}" alt="Return photo" style="display:block;width:76px;height:76px;object-fit:cover;border-radius:10px;margin-bottom:10px">`:''}<div><b>Order: ${esc(r.order_number)}</b><br>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}" style="font-weight:800">SKU: ${esc(r.sku)}</a>`:`<b>SKU: ${esc(r.sku)}</b>`}<br>${esc(r.title)}<br><span class="badge">${esc(r.disposition==='return_inventory'?'Return to Inventory':r.disposition==='reserve_inventory'?'Put in Reserve':r.disposition==='duplicate_product'?'CREATE A NEW ITEM':r.disposition)}</span>${r.status==='verification_pending'?'<p class="error">Update saved — verification needed. Open to recheck.</p>':''}</div></div><div class="warehouse-actions" style="grid-column:1 / -1"><button onclick="showReturn('${r.id}')">Open</button><button class="archive-only" onclick="archiveOnly('${r.id}')">Archive</button><button class="danger" onclick="deleteReturn('${r.id}','${esc(r.sku)}')">Delete</button></div></div>`).join(''):'<p>No returns waiting.</p>')}
 
 window.deleteReturn=async(id,sku)=>{
   if(!confirm(`Delete return ${sku||''}?\n\nThis permanently deletes the return record and its stored photos. This cannot be undone.\n\nPress OK only if you intended to delete this record.`))return;
@@ -120,9 +120,14 @@ window.deleteReturn=async(id,sku)=>{
   }catch(e){alert(e.message)}
 };
 
-window.showReturn=async id=>{$('#detail').innerHTML='<p>Loading return and current inventory…</p>';if(!$('#returnDialog').open)$('#returnDialog').showModal();try{const r=(await api('/api/returns/'+id)).return;let inventory='';try{
+window.archiveOnly=async id=>{
+ const row=queueRows.find(x=>x.id===id);
+ if(!row||!confirm('Archive '+row.sku+' without changing inventory?'))return;
+ try{await api('/api/returns/'+id+'/archive-only',{method:'POST'});await loadQueue()}catch(e){alert(e.message)}
+};
+window.showReturn=async id=>{$('#detail').innerHTML='<p>Loading return and current inventory…</p>';if(!$('#returnDialog').open)$('#returnDialog').showModal();try{const r=(await api('/api/returns/'+id)).return;let inventory='',snapshot;try{
   const inv=await api(`/api/returns/${id}/inventory`);
-  const rows=inv.inv||[];
+  snapshot=inv;const rows=inv.inv||[];
   const orderLoc=String(r.location||'').trim();
   const currentLocs=rows.filter(x=>String(x.location||'').trim()).map(x=>String(x.location).trim()).join(' & ')||'NO LOCATION';
   const totalOnHand=Number(inv.quantity_on_hand||0);
@@ -136,7 +141,7 @@ window.showReturn=async id=>{$('#detail').innerHTML='<p>Loading return and curre
       <div style="margin-top:6px"><b>Current Quantity in Reserve:</b> ${esc(currentReserve)}</div><button class="secondary" onclick="reserveDiagnostic('${r.id}')">Check Reserve Data</button><div id="reserveDiagnostic"></div>
     </div>
   </div>`;
-}catch(e){inventory=`<div class="card error">${esc(e.message)}</div>`}$('#detail').innerHTML=`<div class="card"><h2>${esc(r.title)}</h2><div class="meta"><div><b>Order:</b> ${esc(r.order_number)}</div><div><b>SKU:</b> ${esc(r.sku)}</div><div><b>Qty:</b> ${esc(r.returned_qty)}</div><div><b>Location:</b> ${esc(r.location)}</div><div><b>Front decision:</b> ${esc(r.disposition)}</div></div><h3>Observations / Notes / Special Instructions</h3><p>${esc(combinedNotes(r)||'None')}</p><div class="photos">${r.photos.map(p=>`<img src="${esc(p)}">`).join('')}</div><div class="links"><a class="pdf-button" target="_blank" href="/api/returns/${r.id}/pdf">Open / Print PDF</a>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}">Open in SellerChamp</a>`:''}${r.ebay_url?`<a target="_blank" href="${esc(r.ebay_url)}">eBay</a>`:''}</div></div>${inventory}${processPanel(r)}`;try{
+}catch(e){inventory=`<div class="card error">${esc(e.message)}</div>`}$('#detail').innerHTML=`<div class="card"><h2>${esc(r.title)}</h2><div class="meta"><div><b>Order:</b> ${esc(r.order_number)}</div><div><b>SKU:</b> ${esc(r.sku)}</div><div><b>Qty:</b> ${esc(r.returned_qty)}</div><div><b>Location:</b> ${esc(r.location)}</div></div><h3>Observations / Notes / Special Instructions</h3><p>${esc(combinedNotes(r)||'None')}</p><div class="photos">${r.photos.map(p=>`<img src="${esc(p)}">`).join('')}</div><div class="links"><a class="pdf-button" target="_blank" href="/api/returns/${r.id}/pdf">Open / Print PDF</a>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}">Open in SellerChamp</a>`:''}${r.ebay_url?`<a target="_blank" href="${esc(r.ebay_url)}">eBay</a>`:''}</div></div>${inventory}${processPanel(r)}`;setupProcessing(r,snapshot);try{
   const st=await api(`/api/returns/${id}/listing-status`);
   const el=$('#normalListingStatus');
   if(el){
@@ -144,8 +149,66 @@ window.showReturn=async id=>{$('#detail').innerHTML='<p>Loading return and curre
     el.innerHTML=`<b>eBay listing status:</b> ${esc(status)}${status!=='ACTIVE'?'<br><span class="error">This listing is not active. Adding inventory will not activate it. Check activation separately in SellerChamp.</span>':''}`;
   }
 }catch(e){const el=$('#normalListingStatus');if(el)el.innerHTML=`<b>eBay listing status:</b> Unable to determine — ${esc(e.message)}`}
-$('#returnDialog').scrollTop=0}catch(e){$('#detail').innerHTML=`<div class="card error">${esc(e.message)}</div>`}};
-function processPanel(r){return `${r.processing_operation||r.inventory_result||r.reserve_result?'<p class="listing-warning"><b>An inventory action is already saved.</b> Use the same action to recheck its saved target. It will not add the quantity again.</p>':''}`+`<div class="card"><h2>Process Return</h2><div class="return-decision" role="note"><span>Decision:</span> <strong>${esc(dispositionLabel(r.disposition)||'NOT SPECIFIED')}</strong></div><div class="big-choice"><h3>1. RETURN TO INVENTORY</h3><div id="normalListingStatus" class="listing-warning"><b>eBay listing status:</b> Checking…</div><input id="normalLoc" value="${esc(r.location)}"><input id="normalQty" type="number" inputmode="numeric" value="${esc(r.returned_qty)}"><button onclick="doAdd('${r.id}')">Add to Inventory & Complete</button></div><div class="big-choice"><h3>ADD TO RESERVE</h3><input id="reserveLoc" value="${esc(r.location)}"><input id="reserveNote" value="${esc(r.location)}"><input id="reserveQty" inputmode="numeric" type="number" value="${esc(r.returned_qty)}"><button onclick="doReserve('${r.id}')">Add + Reserve & Complete</button></div><div class="big-choice"><h3>CREATE NEW ITEM</h3><input id="newSku" value="${esc(r.sku)}-RET"><input id="newTitle" value="${esc(r.title)}"><select id="newCondition"><option value="like_new">Like New</option><option value="very_good">Very Good</option><option value="good">Good</option><option value="acceptable">Acceptable</option><option value="refurbished">Refurbished</option><option value="salvage">Salvage</option></select><textarea id="newRemarks">${esc(r.notes)}</textarea><input id="newLoc" value="${esc(r.location)}"><input id="newQty" type="number" value="${esc(r.returned_qty)}"><input id="newPrice" type="number" step="0.01" placeholder="Price"><button onclick="doDuplicate('${r.id}')">Create & Activate Listing</button></div></div>`}
+$('#detail').scrollTop=0}catch(e){$('#detail').innerHTML=`<div class="card error">${esc(e.message)}</div>`}};
+function processPanel(r){
+ return `<div class="card processing"><h2>Process Return</h2>
+ <div class="original">Intake decision: <b>${esc(dispositionLabel(r.disposition)||'NOT SPECIFIED')}</b></div>
+ <div class="action-tabs" role="group" aria-label="Processing action">
+ <button class="normal" data-mode="normal">Inventory</button>
+ <button class="reserve" data-mode="reserve">Reserve</button>
+ <button class="new" data-mode="new">New Item</button></div>
+ <p id="override" class="listing-warning" hidden></p>
+ <section class="action-panel normal" id="action-normal" hidden><div id="normalListingStatus" class="listing-warning"><b>eBay listing status:</b> Checking…</div><label for="normalLoc">Inventory Location</label><input id="normalLoc" value="${esc(r.location)}"><label for="normalQty">Quantity to Add</label><input id="normalQty" type="number" inputmode="numeric" value="${esc(r.returned_qty)}"><output aria-live="polite"></output><button onclick="doAdd('${r.id}')">Add to Inventory & Complete</button></section>
+<section class="action-panel reserve" id="action-reserve" hidden><label for="reserveLoc">Inventory Location</label><input id="reserveLoc" value="${esc(r.location)}"><label for="reserveNote">Reserve Location</label><input id="reserveNote" value="${esc(r.location)}"><label for="reserveQty">Quantity to Add</label><input id="reserveQty" inputmode="numeric" type="number" value="${esc(r.returned_qty)}"><label id="zeroLabel" hidden><input type="checkbox" id="confirmEmpty"> I checked SellerChamp Products and confirmed 0 reserved for ${esc(r.sku)}.</label><output aria-live="polite"></output><button onclick="doReserve('${r.id}')">Add to Reserve & Complete</button></section>
+<section class="action-panel new" id="action-new" hidden><label for="newSku">New SKU</label><input id="newSku" value="${esc(r.sku)}-RET"><label for="newTitle">Title</label><input id="newTitle" value="${esc(r.title)}"><label for="newCondition">Condition</label><select id="newCondition"><option value="like_new">Like New</option><option value="very_good">Very Good</option><option value="good">Good</option><option value="acceptable">Acceptable</option><option value="refurbished">Refurbished</option><option value="salvage">Salvage</option></select><label for="newRemarks">Item Remarks</label><textarea id="newRemarks">${esc(r.notes)}</textarea><label for="newLoc">Location</label><input id="newLoc" value="${esc(r.location)}"><label for="newQty">Quantity</label><input id="newQty" type="number" value="${esc(r.returned_qty)}"><label for="newPrice">Price</label><input id="newPrice" type="number" step="0.01" placeholder="Price"><button onclick="doDuplicate('${r.id}')">Create & Activate Listing</button></section>
+`+'</div>';
+}
+function setupProcessing(r,snapshot){
+ const original=({return_inventory:'normal',reserve_inventory:'reserve',duplicate_product:'new'})[r.disposition];
+ const op=r.processing_operation;
+ const saved=op?.mode||(r.reserve_result?'reserve':r.inventory_result?'normal':null);
+ const product=snapshot?.product;
+ const tabs=$$('.action-tabs button');
+ const zero=$('#confirmEmpty');
+ $('#zeroLabel').hidden=!!saved||!product?.can_confirm_empty||product.sku!==r.sku;
+ if(product?.reserve_quantity_location)$('#reserveNote').value=product.reserve_quantity_location;
+ function preview(mode){
+   const panel=$('#action-'+mode),out=panel.querySelector('output');
+   if(!out)return;
+   if(saved){out.textContent='Rechecking the saved update. Quantity will not be added again.';return}
+   const loc=$('#'+mode+'Loc').value.trim().toLowerCase(),qty=Number($('#'+mode+'Qty').value);
+   const rows=snapshot?.inv?.filter(x=>String(x.location||'').trim().toLowerCase()===loc);
+   const before=rows?.length===0?0:rows?.[0]?.quantity_available;
+   const reserve=zero.checked?0:product?.reserve_quantity;
+   const valid=loc&&Number.isSafeInteger(qty)&&qty>0;
+   const change=n=>n==null||String(n).trim()===''||!Number.isFinite(Number(n))?'Unavailable':n+' → '+(Number(n)+qty);
+   out.textContent=valid?'On hand at '+loc.toUpperCase()+': '+change(rows?.length>1?null:before)+
+     '\nReserved: '+(mode==='reserve'?change(reserve)+(zero.checked?' (manually confirmed)':''):(reserve??'Unknown')+' (unchanged)'):'Enter a location and positive whole quantity.';
+   panel.querySelector('button').disabled=!valid||(mode==='reserve'&&reserve==null);
+   if(mode==='reserve'&&reserve==null)out.textContent+=$('#zeroLabel').hidden?'\nReopen to refresh reserve data.':'\nVerify zero above to continue.';
+ }
+ function select(mode){
+   for(const t of tabs){
+     const key=t.dataset.mode,active=key===mode,panel=$('#action-'+key);
+     t.setAttribute('aria-pressed',String(active));t.disabled=!!saved&&!active;
+     panel.hidden=!active;
+     if(active)preview(key);
+   }
+   $('#override').hidden=!original||mode===original;
+   $('#override').textContent='You are overriding the intake decision. Check the selected action before completing.';
+ }
+ for(const t of tabs)t.onclick=()=>select(t.dataset.mode);
+ for(const key of ['normal','reserve']){
+   const panel=$('#action-'+key);
+   panel.oninput=()=>preview(key);
+   if(saved===key){
+     if(op){$('#'+key+'Loc').value=op.location;$('#'+key+'Qty').value=op.quantity_added;$('#reserveNote').value=op.reserve_location||op.location}
+     panel.querySelectorAll('input').forEach(el=>el.disabled=true);
+     panel.querySelector('button').textContent='Recheck Saved Update';
+   }
+ }
+ select(saved||original||'normal');
+}
 let returnActionBusy=false;
 async function runVerifiedReturn(id,mode){
  if(returnActionBusy)return;
@@ -155,7 +218,7 @@ async function runVerifiedReturn(id,mode){
  $('#processMsg').textContent='Saving and reading the quantities back from SellerChamp. Please wait…';
  if(!$('#resultDialog').open)$('#resultDialog').showModal();
  try{
-  const j=await api(`/api/returns/${id}/${mode==='reserve'?'add-reserve':'add-inventory'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:loc,qty,reserve_location:note})});
+  const j=await api(`/api/returns/${id}/${mode==='reserve'?'add-reserve':'add-inventory'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:loc,qty,reserve_location:note,confirm_empty:mode==="reserve"&&$("#confirmEmpty")?.checked===true})});
   if(!j.verified||!j.archived)throw Error('Verified completion was not confirmed. The return remains open.');
   $('#returnDialog').close();$('#detail').innerHTML='';await loadQueue();
   $('#processMsg').innerHTML=`<div class="verifiedResult"><h3>Verified & Archived</h3><p><b>${esc(j.sku)}</b> · ${esc(j.title)}</p><p>Location: <b>${esc(j.location)}</b></p><p>Stock: ${esc(j.before_quantity)} → <b>${esc(j.quantity_available)}</b></p>${mode==='reserve'?`<p>Reserve: ${esc(j.before_reserve)} → <b>${esc(j.reserve_quantity)}</b></p>`:''}<p>Listing status: ${esc(j.marketplace_status)}. Listing activation was not changed.</p><p>This return is now in Archived Returns.</p><p><a target="_blank" rel="noopener" href="https://app2.sellerchamp.com/products?product%5Bquery%5D=${encodeURIComponent(j.sku||'')}">Open in SellerChamp</a></p></div>`;
@@ -277,7 +340,7 @@ window.completeReserveArchive=async (id,loc)=>{
     showSignalMessage(await buildSignalText(id,j.sku||'',j.location||loc||'',j.title||''));
   }catch(e){$('#processMsg').textContent=e.message}
 };
-window.doDuplicate=async id=>{if(!confirm('This will create and auto-submit a new SellerChamp/eBay listing. Continue?'))return;try{await api(`/api/returns/${id}/duplicate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sku:$('#newSku').value,title:$('#newTitle').value,item_condition:$('#newCondition').value,item_remarks:$('#newRemarks').value,location:$('#newLoc').value,qty:$('#newQty').value,retail_price:$('#newPrice').value})});alert('New listing submitted. This return has been archived.');$('#detail').innerHTML='';await loadQueue();}catch(e){$('#processMsg').textContent=e.message}};
+window.doDuplicate=async id=>{if(returnActionBusy||!confirm('This will create and auto-submit a new SellerChamp/eBay listing. Continue?'))return;returnActionBusy=true;try{await api(`/api/returns/${id}/duplicate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sku:$('#newSku').value,title:$('#newTitle').value,item_condition:$('#newCondition').value,item_remarks:$('#newRemarks').value,location:$('#newLoc').value,qty:$('#newQty').value,retail_price:$('#newPrice').value})});alert('New listing submitted. This return has been archived.');$('#returnDialog').close();$('#detail').innerHTML='';await loadQueue();}catch(e){alert(e.message)}finally{returnActionBusy=false}};
 
 
 let directProduct=null;

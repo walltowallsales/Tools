@@ -24,18 +24,21 @@ module.exports=function({readDb,writeDb,getProductAndInventory,freshProduct,sc,a
      const loc=String(input.location||r.location||'').trim(),qty=Number(input.qty??r.returned_qty);
      if(!loc||!Number.isInteger(qty)||qty<1)throw Error('Enter a location and a whole-number return quantity greater than zero.');
      const matches=inv.filter(x=>String(x.location||'').trim().toLowerCase()===loc.toLowerCase());if(matches.length>1)throw Error('Multiple inventory rows have this location. Review them in SellerChamp.');
-     const before=matches.length?number(matches[0].quantity_available):0,reserve=number(product.reserve_quantity);
+     const confirmedEmpty=mode==='reserve' && input.confirm_empty===true && product.can_confirm_empty===true &&
+      product.reserve_quantity===null && product.sku===r.sku;
+     if(input.confirm_empty===true&&!confirmedEmpty)throw Error('Reserve data changed. Reopen the return to refresh the count.');
+     const before=matches.length?number(matches[0].quantity_available):0,reserve=confirmedEmpty?0:number(product.reserve_quantity);
      if(before===null||(mode==='reserve'&&reserve===null))throw Error(before===null?'SellerChamp did not return a usable stock count at '+loc+'. No update was made.':'SellerChamp Product detail did not return the current reserve count. No update was made.');
-     op={mode,product_id:product.id,location:loc,location_id:matches[0]?.id,quantity_added:qty,before_quantity:before,expected_quantity:before+qty,before_reserve:reserve,expected_reserve:mode==='reserve'?reserve+qty:null,reserve_location:String(input.reserve_location||loc)};
+     op={mode,confirmedEmpty,product_id:product.id,location:loc,location_id:matches[0]?.id,quantity_added:qty,before_quantity:before,expected_quantity:before+qty,before_reserve:reserve,expected_reserve:mode==='reserve'?reserve+qty:null,reserve_location:String(input.reserve_location||loc)};
     }
-    r=save(id,x=>{x.processing_operation=op;x.status='verification_pending';x.history.push({at:now(),action:'inventory_action_started',details:`${mode}: target ${op.expected_quantity} at ${op.location}`});});
+    r=save(id,x=>{if(x.status==='archived')throw Error('Return already archived.');x.processing_operation=op;x.status='verification_pending';x.history.push({at:now(),action:'inventory_action_started',details:`${mode}: target ${op.expected_quantity} at ${op.location}`});});
    }
    if(String(op.product_id)!==String(product.id))throw Error('The product identity changed. Review this return in SellerChamp.');
    if(!op.inventory_attempted){op.inventory_attempted=true;save(id,x=>x.processing_operation=op);
     const attrs={location:op.location,quantity_available:op.expected_quantity,delete_if_empty:true,priority:1};
     await sc(`/api/products/${product.id}/inventory_locations${op.location_id?'/'+op.location_id:''}`,{method:op.location_id?'PUT':'POST',body:JSON.stringify({inventory_location:attrs})});
    }
-   if(mode==='reserve'&&!op.reserve_attempted){const currentInv=await sc(`/api/products/${product.id}/inventory_locations`),locationRows=(currentInv.inventory_locations||[]).filter(x=>String(x.location||'').trim().toLowerCase()===op.location.toLowerCase());if(locationRows.length!==1||number(locationRows[0].quantity_available)!==op.expected_quantity)throw Error('Inventory update is not yet verified. Return remains open. Recheck Saved Update before reserving.');const latest=await freshProduct(product.id),current=number(latest.reserve_quantity);
+   if(mode==='reserve'&&!op.reserve_attempted){const currentInv=await sc(`/api/products/${product.id}/inventory_locations`),locationRows=(currentInv.inventory_locations||[]).filter(x=>String(x.location||'').trim().toLowerCase()===op.location.toLowerCase());if(locationRows.length!==1||number(locationRows[0].quantity_available)!==op.expected_quantity)throw Error('Inventory update is not yet verified. Return remains open. Recheck Saved Update before reserving.');const latest=await freshProduct(product.id),current=op.confirmedEmpty&&latest.can_confirm_empty===true&&latest.sku===r.sku&&latest.reserve_quantity===null?0:number(latest.reserve_quantity);
     if(current!==op.before_reserve&&current!==op.expected_reserve)throw Error('Reserve changed while processing. Check SellerChamp before continuing.');
     op.reserve_attempted=true;save(id,x=>x.processing_operation=op);
     if(current!==op.expected_reserve)await sc(`/api/products/${product.id}`,{method:'PUT',body:JSON.stringify({product:{reserve_quantity:op.expected_reserve,reserve_quantity_location:op.reserve_location}})});

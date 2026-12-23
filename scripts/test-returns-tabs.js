@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict'), vm=require('node:vm');
+const src=require('fs').readFileSync('modules/returns/public/app.js','utf8');
+const nodes={}, $=key=>nodes[key]??={value:'',querySelector:child=>$(key+' '+child),querySelectorAll:()=>[]};
+const tabs=['normal','reserve','new'].map(mode=>({dataset:{mode},setAttribute(k,v){this[k]=v}}));
+const ctx={$, $$:()=>tabs,esc:String,dispositionLabel:String};
+vm.runInNewContext(src.slice(src.indexOf('function processPanel'),src.indexOf('let returnActionBusy')),ctx);
+const r={sku:'TEST',disposition:'reserve_inventory'};
+const snapshot={inv:[{location:'P163',quantity_available:56}],product:{sku:'TEST',reserve_quantity:null,can_confirm_empty:true}};
+for(const m of ['normal','reserve']){$('#'+m+'Loc').value='P163';$('#'+m+'Qty').value='3'}
+ctx.setupProcessing(r,snapshot);
+assert.equal($('#action-reserve').hidden,false);
+assert($('#action-reserve button').disabled);
+$('#confirmEmpty').checked=true;
+$('#action-reserve').oninput();
+assert(!$('#action-reserve button').disabled);
+assert.match($('#action-reserve output').textContent,/56 → 59.*\nReserved: 0 → 3/);
+$('#reserveQty').value='4';$('#action-reserve').oninput();
+assert.match($('#action-reserve output').textContent,/56 → 60/);
+tabs[0].onclick();assert($('#action-reserve').hidden&&!$('#override').hidden);
+tabs[2].onclick();assert(!$('#action-new').hidden&&$('#action-normal').hidden);
+ctx.setupProcessing({...r,processing_operation:{mode:'normal',location:'P163',quantity_added:3}},snapshot);
+assert(tabs[1].disabled&&tabs[2].disabled);
+console.log('Returns tab selection, overrides, saved actions and previews passed.');

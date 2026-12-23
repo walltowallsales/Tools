@@ -401,9 +401,19 @@ app.get('/api/returns/:id/reserve-diagnostic',async(req,res)=>{
       if(data?.items){const rows=data.items.filter(x=>String(x.master_product_id||'')===String(id)||String(x.catalogue_sku||x.sku||'').toLowerCase()===String(r.sku||'').toLowerCase());checks.push({lookup:'Matching catalog rows',matches:rows.map(x=>({fields:reserveDiagnosticFields(x)}))});}
     }
   }
-  res.json({version:'2.56',sku:r.sku,stored_product_id:r.product_id||null,checked_product_id:id||null,checks});
+  res.json({version:'2.57',sku:r.sku,stored_product_id:r.product_id||null,checked_product_id:id||null,checks});
 });
 
+app.post('/api/returns/:id/archive-only',(req,res)=>{
+  const db=readDb(), r=db.find(row=>row.id===req.params.id);
+  if(!r)return res.status(404).json({error:'Return not found'});
+  if(r.status!=='awaiting_processing'||r.processing_operation||r.inventory_result||r.reserve_result)
+    return res.status(409).json({error:'Open this return to check its processing status before archiving.'});
+  r.history ||= [];
+  archiveRecord(r,'manual_archive','Archived from Warehouse without changing inventory.');
+  writeDb(db);
+  res.json({archived:true});
+});
 function archiveRecord(r, action, details){
   r.status='archived'; r.archived_at=now(); r.updated_at=now();
   r.history.push({at:now(),action,details});
@@ -428,16 +438,23 @@ async function freshProduct(productId){
     product=await readProduct(endpoint+'.json');
     return {...product,reserve_quantity:reserveCount(product.reserve_quantity)};
   }
+  // An empty response is ambiguous. Only allow a manual zero after two good detail reads.
+  function empty(p){
+    return (p.reserve_quantity == null || p.reserve_quantity === '') &&
+      !p.reserve_quantity_location && !!p.sku && reserveCount(p.quantity_available)!==null;
+  }
+  let allowZero=false;
   let count=reserveCount(product.reserve_quantity);
   if(count===null){
     try{
       const alternate=await readProduct(endpoint+'.json');
+      allowZero=empty(product)&&empty(alternate)&&product.sku===alternate.sku;
       count=reserveCount(alternate.reserve_quantity);
       if(count!==null)return {...product,reserve_quantity:count,
         reserve_quantity_location:alternate.reserve_quantity_location};
     }catch{}
   }
-  return {...product,reserve_quantity:count};
+  return {...product,reserve_quantity:count,can_confirm_empty:allowZero};
 }
 async function addAtLocation(product, inv, loc, qty){
   const row = inv.find(x=>String(x.location).toLowerCase()===String(loc).toLowerCase());
@@ -553,7 +570,11 @@ app.post('/api/returns/:id/set-reserve-quantities', async(req,res)=>{
 app.post('/api/returns/:id/archive-reserve',async(req,res)=>{try{res.json(await processVerifiedReturn(req.params.id,'reserve'))}catch(e){res.status(409).json({error:e.message})}});
 app.post('/api/returns/:id/duplicate', async(req,res)=>{
   try{
-    const db=readDb(), idx=db.findIndex(x=>x.id===req.params.id); if(idx<0)return res.status(404).json({error:'Return not found'}); const r=db[idx], {product}=await getProductAndInventory(r);
+    const db=readDb(), idx=db.findIndex(x=>x.id===req.params.id); if(idx<0)return res.status(404).json({error:'Return not found'}); const r=db[idx];
+    if(r.status!=='awaiting_processing'||r.processing_operation||r.inventory_result||r.reserve_result)
+      return res.status(409).json({error:'This return is no longer available for a new listing.'});
+    const {product}=await getProductAndInventory(r);
+    if(readDb().find(x=>x.id===r.id)?.status!=='awaiting_processing')throw Error('Return status changed. Reopen it.');
     const ship=process.env.SC_SHIP_FROM_ADDRESS_ID, template=process.env.SC_EBAY_TEMPLATE_ID, base=String(process.env.RETURN_APP_BASE_URL||'').replace(/\/$/,'');
     if(!ship||!template||!base) throw new Error('Duplicate listing setup is incomplete. Configure SC_SHIP_FROM_ADDRESS_ID, SC_EBAY_TEMPLATE_ID, and RETURN_APP_BASE_URL in Render.');
     const newSku=String(req.body.sku||'').trim(); if(!newSku) throw new Error('New SKU is required.');

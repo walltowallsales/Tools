@@ -94,7 +94,7 @@ app.post('/login', express.urlencoded({ extended: false }), (req, res) => {
   }
   res.status(401).type('html').send(loginPage('Incorrect PIN.'));
 });
-app.get('/health', (req, res) => res.json({ ok: true, suite: '1.62.0', modules: modules.map(m => m.slug) }));
+app.get('/health', (req, res) => res.json({ ok: true, suite: '1.63.0', modules: modules.map(m => m.slug) }));
 app.use((req, res, next) => {
   if (authorized(req)) return next();
   if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return res.status(401).json({ error: 'PIN required' });
