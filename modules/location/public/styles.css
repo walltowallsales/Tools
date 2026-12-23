@@ -55,3 +55,17 @@
 .listing-status[data-state="ACTIVE"]{background:#dcfce7;color:#125333}
 .listing-status[data-state="INACTIVE"],.listing-status[data-state="ENDED"]{background:#ffe4e4;color:#951919}
 .listing-status[data-state="NOT LISTED"]{background:#fff0c2;color:#764000}
+.title-result{align-items:flex-start;padding:14px 12px;border-top:2px solid #dae2ea}
+.title-result span{flex:1;overflow-wrap:anywhere}
+.title-result img{width:58px;height:58px}
+.title-result small{font-size:.88rem;line-height:1.35;font-weight:500}
+.match-info{margin:5px 0}
+.match-info small{display:inline-block;margin-right:14px}
+.match-chip{display:inline-block;padding:4px 8px;margin:3px 6px 3px 0;border-radius:6px;font-size:.78rem;background:#edf1f6;color:#354050}
+.match-chip.product{background:#dbeafe;color:#173c89}
+.match-chip.batch{background:#efe5ff;color:#592295}
+.match-chip.active{background:#d1fae5;color:#065f46}
+.match-chip.inactive{background:#fee2e2;color:#991b1b}
+.match-chip.reserved{background:#ffedbd;color:#774300}
+.title-result .match-action{color:#194db5;font-size:.84rem}
+.match-info{display:flex;align-items:center;flex-wrap:wrap;gap:3px}

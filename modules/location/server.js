@@ -604,7 +604,7 @@ app.get('/api/status', async (req, res) => {
     }
     res.json({
       ok: true,
-      version: '2.45.0',
+      version: '2.46.0',
       pinRequired: !!APP_PIN,
       accounts: [],
       search_index: {
@@ -636,6 +636,23 @@ app.post('/api/search-index/refresh', async (req, res) => {
   if (searchIndexBuilding) return res.status(202).json({ ok:true, building:true, count:searchIndex.length, updated_at:searchIndexUpdatedAt });
   rebuildSearchIndex().catch(error => console.error('Search index refresh failed:', error.message));
   res.status(202).json({ ok:true, building:true, count:searchIndex.length, updated_at:searchIndexUpdatedAt });
+});
+
+app.get('/api/match-details/:id',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  try{
+    const id=req.params.id;
+    const data=await scFetch('/api/products/'+encodeURIComponent(id)+'.json');
+    const p=data.product||data;
+    if(String(p.id)!==id)throw Error('Product mismatch');
+    const count=v=>/^\d+$/.test(String(v))?Number(v):null;
+    const reserve=count(p.reserve_quantity);
+    res.json({sku:p.sku,market:p.marketplace_name,status:p.marketplace_status,
+      stock:count(p.quantity_available),reserve,
+      reserveShelf:p.reserve_quantity_location,condition:p.item_condition,
+      listing:p.marketplace_id,shelves:Array.isArray(p.inventory_locations)?
+        p.inventory_locations.map(x=>x.location).filter(Boolean):null});
+  }catch{res.status(502).json({error:'Product details unavailable'});}
 });
 
 app.get('/api/item-search', async (req,res)=>{
@@ -675,7 +692,7 @@ app.get('/api/item-search', async (req,res)=>{
         if(seen.has(key))continue;
         seen.add(key);
         candidates.push({
-          id:p.id||'',sku,upc,title,
+          id:p.id||'',sku,upc,title,source:'product',
           match_label:identifierMatch?`${identifierMatch.type} match`:'Title match',
           image:p.primary_image||p.primary_image_url||p.image_url||p.image||
             p.product_images?.[0]?.large_image_url||p.product_images?.[0]?.image_url||'',
@@ -708,6 +725,13 @@ app.get('/api/lookup', async (req, res) => {
   if (!code) return res.status(400).json({ error: 'Enter or scan an SKU/barcode.' });
   try {
     let product = productId ? await lookupProductById(productId) : await lookupLegacy(code);
+    if(productId){
+      if(!product||String(product.id)!==productId)return res.status(404).json({error:'Selected product unavailable. Refresh search.'});
+      product.workflow='product';
+      const batch=indexedBatch(product.sku||code);
+      if(batch&&String(batch.product_id)===productId)attachBatchLink(product,batch);
+      return res.json({product});
+    }
     if (!product && !productId) product = await lookupCatalog(code);
 
     // FAST PATH: if Products already returned a real inventory-location record,

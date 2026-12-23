@@ -1,3 +1,3 @@
-Suite 1.68 / Location Mover 2.45
+Suite 1.69 / Location Mover 2.46
 
-Product cards show SellerChamp marketplace status under the title, including for out-of-stock products.
+Search results distinguish Products and Batches. Product details load by ID. Select a Product to work with inventory. Batch results open the matching SellerChamp batch.

@@ -12,7 +12,7 @@ const DATA_ROOT = path.resolve(process.env.DATA_ROOT || process.env.DATA_DIR || 
 fs.mkdirSync(DATA_ROOT, { recursive: true });
 
 const modules = [
-  { slug: 'move', title: 'Item - Move or Update Qty', folder: 'location', port: 3101, version: 'v2.45' },
+  { slug: 'move', title: 'Item - Move or Update Qty', folder: 'location', port: 3101, version: 'v2.46' },
   { slug: 'inventory', title: 'Item - Inventory Verify', folder: 'inventory', port: 3102, version: 'v1.5' },
   { slug: 'auction', title: 'Item - Local Auction', folder: 'auction', port: 3103, version: 'v1.13' },
   { slug: 'tags', title: 'Item - Sort Tags by Location', folder: 'tag-sort', port: 3106, version: 'v1.16' },
@@ -94,7 +94,7 @@ app.post('/login', express.urlencoded({ extended: false }), (req, res) => {
   }
   res.status(401).type('html').send(loginPage('Incorrect PIN.'));
 });
-app.get('/health', (req, res) => res.json({ ok: true, suite: '1.68.0', modules: modules.map(m => m.slug) }));
+app.get('/health', (req, res) => res.json({ ok: true, suite: '1.69.0', modules: modules.map(m => m.slug) }));
 app.use((req, res, next) => {
   if (authorized(req)) return next();
   if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return res.status(401).json({ error: 'PIN required' });

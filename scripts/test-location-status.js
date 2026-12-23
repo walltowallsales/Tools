@@ -12,3 +12,13 @@ for(const normalize of [ctx.normalizeLegacyProduct,ctx.normalizeMasterProduct]){
  }
 }
 console.log('Listing status passed');
+ctx.escapeHtml=String;
+vm.runInNewContext(ui.slice(ui.indexOf('function matchInfo'),ui.indexOf('async function renderTitleResults')),ctx);
+const batch={source:'batch',manifest_name:'December',status:'active',quantity_available:5};
+const unlinked=ctx.matchInfo(batch,null,false);
+assert(unlinked.includes('December')&&unlinked.includes('reserve unknown')&&!unlinked.includes('ACTIVE'));
+const linked=ctx.matchInfo({...batch,product_id:'p'},{status:'inactive',stock:0,reserve:0},false);
+assert(linked.includes('INACTIVE')&&linked.includes('Reserve: <b>0'));
+const card=ctx.matchInfo({source:'product',id:'p'},{status:'active',stock:3,reserve:2,reserveShelf:'A1'},false);
+assert(card.includes('PRODUCT')&&card.includes('2 RESERVED')&&card.includes('A1'));
+console.log('Match cards passed');

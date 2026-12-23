@@ -71,7 +71,7 @@ $('openBatchBtn').onclick=async()=>{
 
 async function findItem(forceFullLookup=false,selectedProductId=''){
   const code=$('lookup').value.trim(); if(!code) return toast('Scan or enter an item first.','error');
-  $('titleResults').classList.add('hidden');$('titleResults').innerHTML='';
+  ++matchGeneration; $('titleResults').classList.add('hidden');$('titleResults').innerHTML='';
   busy($('findBtn'),true,'Finding…');
   try{
     // The first pass checks Products only, so partial text never triggers the
@@ -97,22 +97,71 @@ async function findItem(forceFullLookup=false,selectedProductId=''){
   }finally{busy($('findBtn'),false);}
 }
 
-function renderTitleResults(results){
-  const box=$('titleResults');
-  box.innerHTML=`<div class="title-results-head">${results.length} match${results.length===1?'':'es'} — choose an item</div>`+
+let matchGeneration=0;
+function matchInfo(p,d,loading){
+  const batch=p.source==='batch', id=batch?p.product_id:p.id;
+  const safe=escapeHtml;
+  const market=d?.market||'eBay';
+  const status=String(d?.status||'Unknown').trim().replace(/[_-]/g,' ').toUpperCase();
+  const line=(label,value)=>'<small>'+safe(label)+' <b>'+safe(value)+'</b></small>';
+  const chip=(color,text)=>'<b class="match-chip '+color+'">'+safe(text)+'</b>';
+  const shelves=(p.locations||[]).map(x=>x.location).filter(Boolean).join(', ');
+  let html=chip(batch?'batch':'product',batch?'BATCH':'PRODUCT');
+  if(batch){
+    html+=line('Batch:',p.manifest_name||p.manifest_id||'Unknown')+line('Batch status:',p.status||'Unknown')+
+      line('Batch qty:',p.quantity_available??'Unknown')+line('Batch shelf:',shelves||'None recorded');
+    if(!id)return html+line('No linked product.','Listing and reserve unknown');
+    html+=line('Linked product:',d?.sku||id);
+  }
+  if(loading)return html+line('Checking listing and reserve…','');
+  const tone=status==='ACTIVE'?'active':['INACTIVE','ENDED'].includes(status)?'inactive':'neutral';
+  html+=chip(tone,market+' · '+status);
+  if(d?.reserve>0)html+=chip('reserved',d.reserve+' RESERVED');
+  const qty=d?d.stock:p.quantity_available;
+  html+=line(d?'On hand:':'Last known qty:',qty??'Unknown')+
+    line('Reserve:',(d?.reserve??'Unknown')+(d?.reserveShelf?' at '+d.reserveShelf:''))+
+    line(d?.shelves?'Shelf:':'Last known product shelf:',d?.shelves?.join(', ')||(d?.shelves?'None':batch?'Unknown':shelves||'Unknown'));
+  if(d?.condition)html+=line('Condition:',d.condition);
+  if(d?.listing)html+=line('Listing ID:',d.listing);
+  if(!d?.listing&&id)html+=line('Product ID:',id);
+  return html;
+}
+async function renderTitleResults(results){
+  const generation=++matchGeneration,box=$('titleResults');
+  currentProduct=null;
+  $('productCard').classList.add('hidden');
+  box.innerHTML='<div class="title-results-head">'+results.length+(results.length===1?' match':' matches')+' · Choose Product to change stock, or Batch to review the original batch.</div>'+
     results.map((p,i)=>`<button type="button" class="title-result" data-i="${i}">
       ${p.image?`<img src="${escapeHtml(p.image)}" alt="">`:''}
-      <span><strong>${escapeHtml(p.sku)}</strong><small>${escapeHtml(p.title||'Untitled item')}</small><em>${escapeHtml(p.match_label||'Matching item')}${p.upc?` • UPC ${escapeHtml(p.upc)}`:''}${Number(p.quantity_available||0)?` • Qty ${Number(p.quantity_available)}`:''}</em></span>
+      <span><strong>${escapeHtml(p.sku)}</strong><small>${escapeHtml(p.title||'Untitled item')}</small>
+      <em>${escapeHtml(p.match_label||'Matching item')}${p.upc?' • UPC '+escapeHtml(p.upc):''}</em>
+      <div class="match-info">${matchInfo(p,null,true)}</div>
+      <em class="match-action">${p.source==='batch'?'Open SellerChamp Batch ↗':'Select Product →'}</em></span>
     </button>`).join('');
   box.classList.remove('hidden');
-  box.querySelectorAll('.title-result').forEach(btn=>btn.onclick=async()=>{
-    const p=results[Number(btn.dataset.i)];
+  const buttons=box.querySelectorAll('.title-result');
+  buttons.forEach((btn,i)=>btn.onclick=()=>{
+    const p=results[i];
+    if(p.source==='batch'){
+      if(!p.manifest_id)return toast('Batch link unavailable.','error');
+      return window.open('https://app.sellerchamp.com/manifests/'+encodeURIComponent(p.manifest_id)+'?product_listing%5Bquery%5D='+encodeURIComponent(p.sku),'_blank','noopener');
+    }
+    if(!p.id)return toast('Missing product ID. Refresh search.','error');
     $('lookup').value=p.sku;
-    box.classList.add('hidden');
-    await findItem(true,p.product_id||((p.source==='batch')?'':p.id)||'');
+    return findItem(true,p.id);
   });
+  const requests=new Map();
+  let next=0;
+  async function worker(){
+    while(generation===matchGeneration&&next<results.length){
+      const i=next++,p=results[i],id=p.source==='batch'?p.product_id:p.id;
+      if(id&&!requests.has(id))requests.set(id,api('/api/match-details/'+encodeURIComponent(id)).catch(()=>null));
+      const detail=await requests.get(id);
+      if(generation===matchGeneration)buttons[i].querySelector('.match-info').innerHTML=matchInfo(p,detail,false);
+    }
+  }
+  await Promise.all([worker(),worker()]);
 }
-
 function displayListingStatus(p){
   const badge=$('listingStatus');
   const market=String(p.marketplace_name||'').trim();
