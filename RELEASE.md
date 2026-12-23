@@ -1,3 +1,3 @@
-Suite 1.69 / Location Mover 2.46
+Suite 1.70 / Location Mover 2.47
 
-Search results distinguish Products and Batches. Product details load by ID. Select a Product to work with inventory. Batch results open the matching SellerChamp batch.
+Search results highlight inventory locations fetched by product ID. Batch locations and last known shelves are labeled separately.

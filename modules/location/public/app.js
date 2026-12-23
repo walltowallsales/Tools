@@ -106,21 +106,27 @@ function matchInfo(p,d,loading){
   const line=(label,value)=>'<small>'+safe(label)+' <b>'+safe(value)+'</b></small>';
   const chip=(color,text)=>'<b class="match-chip '+color+'">'+safe(text)+'</b>';
   const shelves=(p.locations||[]).map(x=>x.location).filter(Boolean).join(', ');
+  const locationLine=(label,value)=>'<b class="match-location">'+safe(label)+': '+safe(value)+'</b>';
   let html=chip(batch?'batch':'product',batch?'BATCH':'PRODUCT');
   if(batch){
     html+=line('Batch:',p.manifest_name||p.manifest_id||'Unknown')+line('Batch status:',p.status||'Unknown')+
-      line('Batch qty:',p.quantity_available??'Unknown')+line('Batch shelf:',shelves||'None recorded');
+      line('Batch qty:',p.quantity_available??'Unknown')+locationLine('Batch location',shelves||'None recorded');
     if(!id)return html+line('No linked product.','Listing and reserve unknown');
     html+=line('Linked product:',d?.sku||id);
   }
-  if(loading)return html+line('Checking listing and reserve…','');
+  if(loading)return html+locationLine('Location','Checking…');
+  const fallback=d?.detailShelves?.join(', ')||(!batch&&shelves);
+  const label=batch?'Product location':'Location';
+  if(d?.shelves?.length)html+=locationLine(label,d.shelves.join(' · '));
+  else if(Array.isArray(d?.shelves))html+=locationLine(label,'No shelf assigned');
+  else if(fallback)html+=locationLine('Last known '+label.toLowerCase(),fallback);
+  else html+=locationLine(label,'Unavailable');
   const tone=status==='ACTIVE'?'active':['INACTIVE','ENDED'].includes(status)?'inactive':'neutral';
   html+=chip(tone,market+' · '+status);
   if(d?.reserve>0)html+=chip('reserved',d.reserve+' RESERVED');
   const qty=d?d.stock:p.quantity_available;
   html+=line(d?'On hand:':'Last known qty:',qty??'Unknown')+
-    line('Reserve:',(d?.reserve??'Unknown')+(d?.reserveShelf?' at '+d.reserveShelf:''))+
-    line(d?.shelves?'Shelf:':'Last known product shelf:',d?.shelves?.join(', ')||(d?.shelves?'None':batch?'Unknown':shelves||'Unknown'));
+    line('Reserve:',(d?.reserve??'Unknown')+(d?.reserveShelf?' at '+d.reserveShelf:''));
   if(d?.condition)html+=line('Condition:',d.condition);
   if(d?.listing)html+=line('Listing ID:',d.listing);
   if(!d?.listing&&id)html+=line('Product ID:',id);

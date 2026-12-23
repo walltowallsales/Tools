@@ -142,6 +142,7 @@ async function main() {
     assert.equal(body.product.locations[0].location,'A0101','selected index result must reload live locations');
     const preview=await (await fetch(base+'/api/match-details/p2')).json();
     assert.equal(preview.reserve,2);
+    assert.deepStrictEqual(preview.shelves,["A0101"]);
     assert.equal(preview.status,'active');
     assert.equal((await fetch(base+'/api/lookup?code=2609-44261&productId=missing')).status,404);
     console.log('Move search test passed: local index, live fallback, and live selected-product details.');

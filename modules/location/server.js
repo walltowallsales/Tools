@@ -604,7 +604,7 @@ app.get('/api/status', async (req, res) => {
     }
     res.json({
       ok: true,
-      version: '2.46.0',
+      version: '2.47.0',
       pinRequired: !!APP_PIN,
       accounts: [],
       search_index: {
@@ -642,16 +642,21 @@ app.get('/api/match-details/:id',async(req,res)=>{
   res.set('Cache-Control','no-store');
   try{
     const id=req.params.id;
-    const data=await scFetch('/api/products/'+encodeURIComponent(id)+'.json');
-    const p=data.product||data;
-    if(String(p.id)!==id)throw Error('Product mismatch');
+    const base='/api/products/'+encodeURIComponent(id);
+    const data=await scFetch(base+'.json').catch(()=>null);
+    const product=data?.product||data;
+    const p=String(product?.id)===id?product:{};
+    const locations=await scFetch(base+'/inventory_locations').catch(()=>null);
+    const rows=locations?.inventory_locations;
+    const names=list=>Array.isArray(list)?[...new Set(list.map(x=>String(x?.location||'').trim()).filter(Boolean))]:[];
+    const live=names(rows);
+    const shelves=live.length?live:Array.isArray(rows)&&!rows.length?[]:null;
     const count=v=>/^\d+$/.test(String(v))?Number(v):null;
     const reserve=count(p.reserve_quantity);
     res.json({sku:p.sku,market:p.marketplace_name,status:p.marketplace_status,
       stock:count(p.quantity_available),reserve,
       reserveShelf:p.reserve_quantity_location,condition:p.item_condition,
-      listing:p.marketplace_id,shelves:Array.isArray(p.inventory_locations)?
-        p.inventory_locations.map(x=>x.location).filter(Boolean):null});
+      listing:p.marketplace_id,shelves,detailShelves:names(p.inventory_locations)});
   }catch{res.status(502).json({error:'Product details unavailable'});}
 });
 

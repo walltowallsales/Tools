@@ -69,3 +69,4 @@
 .match-chip.reserved{background:#ffedbd;color:#774300}
 .title-result .match-action{color:#194db5;font-size:.84rem}
 .match-info{display:flex;align-items:center;flex-wrap:wrap;gap:3px}
+.match-info .match-location{flex:0 0 100%;box-sizing:border-box;background:#fff3b0;color:#19233a;border:1px solid #d39a00;padding:6px 10px;font-size:1rem;font-weight:850;border-radius:7px;text-align:left;overflow-wrap:anywhere}

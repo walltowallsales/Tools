@@ -22,3 +22,8 @@ assert(linked.includes('INACTIVE')&&linked.includes('Reserve: <b>0'));
 const card=ctx.matchInfo({source:'product',id:'p'},{status:'active',stock:3,reserve:2,reserveShelf:'A1'},false);
 assert(card.includes('PRODUCT')&&card.includes('2 RESERVED')&&card.includes('A1'));
 console.log('Match cards passed');
+assert(ctx.matchInfo({}, {shelves:['C0514','S723']},false).includes('Location: C0514 · S723'));
+assert(ctx.matchInfo({}, {shelves:[]},false).includes('No shelf assigned'));
+assert(ctx.matchInfo({}, null,false).includes('Location: Unavailable'));
+assert(ctx.matchInfo({locations:[{location:'A1'}]}, null,false).includes('Last known location: A1'));
+assert(ctx.matchInfo({...batch,locations:[{location:'B2'}]}, null,false).includes('Batch location: B2'));
