@@ -50,3 +50,8 @@
 .title-result{display:flex;width:100%;align-items:center;gap:10px;text-align:left;background:#fff;color:#111827;border:0;border-top:1px solid #e5e7eb;border-radius:0;padding:9px 10px}
 .title-result img{width:48px;height:48px;object-fit:contain;background:#f3f4f6;border-radius:6px;flex:none}
 .title-result span{display:flex;flex-direction:column;min-width:0}.title-result strong{font-size:.9rem}.title-result small{font-size:.78rem;line-height:1.2;margin-top:2px}.title-result em{font-size:.72rem;font-style:normal;font-weight:700;margin-top:3px}
+
+.listing-status{display:inline-block;padding:7px 12px;margin:0 0 10px;border-radius:9px;font-size:1rem;font-weight:800;background:#eef2f6;color:#374151;overflow-wrap:anywhere}
+.listing-status[data-state="ACTIVE"]{background:#dcfce7;color:#125333}
+.listing-status[data-state="INACTIVE"],.listing-status[data-state="ENDED"]{background:#ffe4e4;color:#951919}
+.listing-status[data-state="NOT LISTED"]{background:#fff0c2;color:#764000}

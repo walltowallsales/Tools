@@ -215,6 +215,7 @@ async function logChange(entry) {
 function normalizeMasterProduct(p) {
   return {
     mode: 'catalog',
+    marketplace_status:p.marketplace_status, marketplace_name:p.marketplace_name,
     id: p.id,
     sku: p.catalogue_sku || '',
     catalogue_sku: p.catalogue_sku || '',
@@ -238,6 +239,7 @@ function normalizeMasterProduct(p) {
 function normalizeLegacyProduct(p) {
   return {
     mode: 'legacy',
+    marketplace_status:p.marketplace_status, marketplace_name:p.marketplace_name,
     id: p.id,
     sku: p.sku || '',
     catalogue_sku: p.custom_catalogue_sku || p.catalog_sku || '',
@@ -602,7 +604,7 @@ app.get('/api/status', async (req, res) => {
     }
     res.json({
       ok: true,
-      version: '2.44.0',
+      version: '2.45.0',
       pinRequired: !!APP_PIN,
       accounts: [],
       search_index: {
@@ -772,6 +774,7 @@ app.get('/api/lookup', async (req, res) => {
       const qty = Number(x.quantity_available ?? x.quantity ?? 0);
       return res.json({ product: {
         mode: 'batch',
+        marketplace_status:x.marketplace_status, marketplace_name:x.marketplace_name,
         workflow: 'batch',
         id: x.product_id || x.id || '',
         sku: x.sku || code,

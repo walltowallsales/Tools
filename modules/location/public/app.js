@@ -113,7 +113,17 @@ function renderTitleResults(results){
   });
 }
 
+function displayListingStatus(p){
+  const badge=$('listingStatus');
+  const market=String(p.marketplace_name||'').trim();
+  const channel=!market||/^ebay/i.test(market)?'eBay':market;
+  const status=String(p.marketplace_status||'').trim().toUpperCase().replace(/[_-]+/g,' ');
+  const label=status||'UNKNOWN';
+  badge.dataset.state=label;
+  badge.textContent=channel+' listing status: '+label;
+}
 function showProduct(){
+  displayListingStatus(currentProduct);
   const p=currentProduct; $('productCard').classList.remove('hidden');
   const sku=p.sku||p.catalogue_sku||p.upc||'—';
   $('sku').textContent=`SKU  ${sku}`;

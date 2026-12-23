@@ -1,3 +1,3 @@
-Suite 1.67 / Location Mover 2.44
+Suite 1.68 / Location Mover 2.45
 
-For zero-stock standard products, enter a shelf and quantity and confirm Add to Inventory. Live quantities are checked before and after the update.
+Product cards show SellerChamp marketplace status under the title, including for out-of-stock products.
