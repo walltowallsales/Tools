@@ -17,4 +17,21 @@ assert.equal(writes,previous+2);
 reserve=0;
 assert.equal((await api('/api/returns/e/add-reserve',{qty:3})).status,200);
 assert.equal(reserve,3);assert.equal(qty,62);
-assert.equal((await api("/api/returns/count/open")).data.count,0);const all=await api('/api/returns?all=1');assert(all.data.returns.every(x=>x.status==='archived'));console.log('Returns HTTP endpoints passed: server starts, normal/reserve verify and archive, replay no-ops, persisted records.');}finally{child.kill();upstream.close();fs.rmSync(dir,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
+assert.equal((await api("/api/returns/count/open")).data.count,0);const all=await api('/api/returns?all=1');assert(all.data.returns.every(x=>x.status==='archived'));const beforeArchive=writes;
+const pending=[{id:'f',processing_operation:{mode:'reserve',location:'A1',product_id:'p',quantity_added:1,expected_quantity:62,expected_reserve:4,inventory_attempted:true,reserve_attempted:false,before_reserve:3}},{id:'g',reserve_result:{location:'A1'}},{id:'h',inventory_result:{location:'A1'}}];
+fs.writeFileSync(path.join(dir,'returns.json'),JSON.stringify([...all.data.returns,...pending.map(row=>({...row,status:'verification_pending',product_id:'p',sku:'TEST',location:'A1',history:[],photos:[],created_at:new Date().toISOString()}))]));
+assert.equal((await api('/api/returns/count/open')).data.count,3);
+assert.equal((await api('/api/returns/f/archive-only',{})).status,409);
+const check=await api('/api/returns/f/add-reserve',{recheck_only:true});
+assert.equal(check.status,409,JSON.stringify(check));
+for(const row of pending){
+ const route='/api/returns/'+row.id+'/archive-only';
+ for(let i=0;i<2;i++)assert.equal((await api(route,{already_handled:true})).status,200);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,'returns.json'))).find(x=>x.id===row.id);
+ assert.equal(saved.status,'archived');
+ assert.equal(saved.history.filter(x=>x.action==='manual_archive').length,1);
+ for(const key of Object.keys(row))assert.deepEqual(saved[key],row[key]);
+}
+assert.equal(writes,beforeArchive);
+assert.equal((await api('/api/returns/count/open')).data.count,0);
+console.log('Returns HTTP endpoints passed: server starts, normal/reserve verify and archive, replay no-ops, persisted records.');}finally{child.kill();upstream.close();fs.rmSync(dir,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});

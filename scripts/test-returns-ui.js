@@ -9,3 +9,20 @@ vm.runInContext(src.slice(src.indexOf('let returnActionBusy=false;'),src.indexOf
 for(const mode of ['normal','reserve']){node('#returnDialog').open=true;await vm.runInContext(`runVerifiedReturn('r','${mode}')`,ctx);assert(node('#resultDialog').open);assert(!node('#returnDialog').open);assert(node('#processMsg').innerHTML.includes('Verified & Archived'));if(mode==='reserve')assert(node('#processMsg').innerHTML.includes('Reserve:'));assert(calls.at(-1).url.endsWith(mode==='reserve'?'add-reserve':'add-inventory'));}
 fail=true;node('#returnDialog').open=true;await vm.runInContext("runVerifiedReturn('r','reserve')",ctx);assert(node('#returnDialog').open,'failure leaves processing form open');assert.equal(node('#processMsg').textContent,'Update not yet verified');assert.equal(node('#processMsg').children.at(-1).textContent,'Recheck Saved Update');
 console.log('Returns UI handlers passed: partial SKU/title filtering, visible popup progress/results, normal/reserve routing, failure retains return with recheck.');})().catch(e=>{console.error(e);process.exitCode=1});
+
+(async()=>{
+ const elements={},node=id=>elements[id]??={value:""},start=src.indexOf("function renderQueue()"),end=src.indexOf("window.deleteReturn",start);
+ const rows=[{id:'a',location:'S723',product_id:'p'},{id:'b',location:'B2'},{id:'c',location:'C3'}];
+ const test={queueRows:rows,$:node,esc,document:{getElementById:()=>null},api:async url=>{
+ if(url.includes('/b/'))throw Error('offline');
+ return {inv:url.includes('/a/')?[{location:'C0514'}]:[{location:'D1'},{location:'D2'}]};
+ }};
+ vm.createContext(test);
+ vm.runInContext(src.slice(src.indexOf('let queueGeneration'),src.indexOf('async function loadQueue()'))+src.slice(start,end),test);
+ await test.fetchQueueShelves(rows,0);
+ node('#queueSearch').value='';
+ test.renderQueue();
+ const html=node('#queue').innerHTML;
+ for(const value of ['Current Location:', 'C0514','Order Location: S723','Unavailable','D1 &amp; D2'])assert(html.includes(value),value);
+ console.log('Warehouse dual locations passed');
+})().catch(e=>{console.error(e);process.exitCode=1});

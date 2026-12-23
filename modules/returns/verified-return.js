@@ -4,7 +4,9 @@ module.exports=function({readDb,writeDb,getProductAndInventory,freshProduct,sc,a
  const locks=new Set();
  function save(id,mutate){const db=readDb(),r=db.find(x=>x.id===id);if(!r)throw Error('Return not found');r.history=r.history||[];mutate(r);r.updated_at=now();writeDb(db);return r;}
  const number=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
- return async function process(id,mode,input={}){
+ process.isBusy=id=>locks.has(id);
+ return process;
+ async function process(id,mode,input={}){
   if(locks.has(id))throw Error('This return is already being processed. Wait for the result.');locks.add(id);let productLock,hasProductLock=false;
   try{
    let r=readDb().find(x=>x.id===id);if(!r)throw Error('Return not found');
@@ -43,6 +45,7 @@ module.exports=function({readDb,writeDb,getProductAndInventory,freshProduct,sc,a
    }
 
    if(op&&op.mode!==mode)throw Error('This return already has a saved inventory action. Recheck that action before choosing a different one.');
+   if(input.recheck_only===true&&!op&&!r.inventory_result&&!r.reserve_result)throw Error('No saved update. Reopen the return.');
    if(!op){
     if(mode==='reserve'&&r.inventory_result&&!r.reserve_result)throw Error('A normal inventory addition is already saved. Recheck Add to Inventory; do not add the same return again.');
     if(mode==='normal'&&r.reserve_result)throw Error('A reserve addition is already saved. Recheck Add + Reserve; do not add the same return again.');
@@ -64,11 +67,11 @@ module.exports=function({readDb,writeDb,getProductAndInventory,freshProduct,sc,a
     r=save(id,x=>{if(x.status==='archived')throw Error('Return already archived.');x.processing_operation=op;x.status='verification_pending';x.history.push({at:now(),action:'inventory_action_started',details:`${mode}: target ${op.expected_quantity} at ${op.location}`});});
    }
    if(String(op.product_id)!==String(product.id))throw Error('The product identity changed. Review this return in SellerChamp.');
-   if(!op.inventory_attempted){op.inventory_attempted=true;save(id,x=>x.processing_operation=op);
+   if(input.recheck_only!==true&&!op.inventory_attempted){op.inventory_attempted=true;save(id,x=>x.processing_operation=op);
     const attrs={location:op.location,quantity_available:op.expected_quantity,delete_if_empty:true,priority:1};
     await sc(`/api/products/${product.id}/inventory_locations${op.location_id?'/'+op.location_id:''}`,{method:op.location_id?'PUT':'POST',body:JSON.stringify({inventory_location:attrs})});
    }
-   if(mode==='reserve'&&!op.reserve_attempted){const currentInv=await sc(`/api/products/${product.id}/inventory_locations`),locationRows=(currentInv.inventory_locations||[]).filter(x=>String(x.location||'').trim().toLowerCase()===op.location.toLowerCase());if(locationRows.length!==1||number(locationRows[0].quantity_available)!==op.expected_quantity)throw Error('Inventory update is not yet verified. Return remains open. Recheck Saved Update before reserving.');const latest=await freshProduct(product.id),current=op.confirmedEmpty&&latest.can_confirm_empty===true&&latest.sku===r.sku&&latest.reserve_quantity===null?0:number(latest.reserve_quantity);
+   if(input.recheck_only!==true&&mode==='reserve'&&!op.reserve_attempted){const currentInv=await sc(`/api/products/${product.id}/inventory_locations`),locationRows=(currentInv.inventory_locations||[]).filter(x=>String(x.location||'').trim().toLowerCase()===op.location.toLowerCase());if(locationRows.length!==1||number(locationRows[0].quantity_available)!==op.expected_quantity)throw Error('Inventory update is not yet verified. Return remains open. Recheck Saved Update before reserving.');const latest=await freshProduct(product.id),current=op.confirmedEmpty&&latest.can_confirm_empty===true&&latest.sku===r.sku&&latest.reserve_quantity===null?0:number(latest.reserve_quantity);
     if(current!==op.before_reserve&&current!==op.expected_reserve)throw Error('Reserve changed while processing. Check SellerChamp before continuing.');
     op.reserve_attempted=true;save(id,x=>x.processing_operation=op);
     if(current!==op.expected_reserve)await sc(`/api/products/${product.id}`,{method:'PUT',body:JSON.stringify({product:{reserve_quantity:op.expected_reserve,reserve_quantity_location:op.reserve_location}})});
@@ -78,7 +81,7 @@ module.exports=function({readDb,writeDb,getProductAndInventory,freshProduct,sc,a
     const matches=Array.isArray(rows)?rows.filter(x=>String(x.location||'').trim().toLowerCase()===op.location.toLowerCase()):[];
     quantity=matches.length===1?number(matches[0].quantity_available):null;
     const p=await freshProduct(product.id);reserve=number(p.reserve_quantity);status=String(p.marketplace_status||'unknown');
-    verified=quantity===op.expected_quantity&&(mode!=='reserve'||reserve===op.expected_reserve);if(verified)break;
+    verified=quantity!==null&&quantity===op.expected_quantity&&(mode!=='reserve'||(reserve!==null&&reserve===op.expected_reserve));if(verified)break;
    }
    if(!verified){save(id,x=>{x.history.push({at:now(),action:'verification_pending',details:`Expected stock ${op.expected_quantity}, read ${quantity}; expected reserve ${op.expected_reserve}, read ${reserve}`});});throw Error(`Update not yet verified. Expected stock ${op.expected_quantity}; SellerChamp reports ${quantity??'unavailable'}${mode==='reserve'?`; expected reserve ${op.expected_reserve}, reports ${reserve??'unavailable'}`:''}. Return remains open. Use Recheck Saved Update; do not add it again manually.`);}
    const result={ok:true,verified:true,archived:true,mode,sku:r.sku,title:r.title,location:op.location,before_quantity:op.before_quantity,quantity_added:op.quantity_added,quantity_available:quantity,before_reserve:op.before_reserve,reserve_quantity:reserve,marketplace_status:status,verified_at:now()};

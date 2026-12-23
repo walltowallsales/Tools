@@ -1,6 +1,6 @@
 {
   "name": "sellerchamp-returns-app",
-  "version": "2.58.0",
+  "version": "2.60.0",
   "private": true,
   "type": "commonjs",
   "scripts": {

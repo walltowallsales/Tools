@@ -370,13 +370,25 @@ app.get('/api/returns/:id/inventory', async(req,res)=>{ try{
   res.json({...data,quantity_on_hand});
 }catch(e){res.status(500).json({error:e.message});} });
 
+const activeReturnUpdates=new Set();
+app.post('/api/returns/:id/:action',(req,res,next)=>{
+  if(['archive-only','restore-to-process'].includes(req.params.action))return next();
+  const id=req.params.id;
+  if(activeReturnUpdates.has(id))return res.status(409).json({error:'This return is being processed. Please wait.'});
+  activeReturnUpdates.add(id);
+  const release=()=>activeReturnUpdates.delete(id);res.once('finish',release);res.once('close',release);
+  next();
+});
 app.post('/api/returns/:id/archive-only',(req,res)=>{
   const db=readDb(), r=db.find(row=>row.id===req.params.id);
   if(!r)return res.status(404).json({error:'Return not found'});
-  if(r.status!=='awaiting_processing'||r.processing_operation||r.inventory_result||r.reserve_result)
-    return res.status(409).json({error:'Open this return to check its processing status before archiving.'});
-  r.history ||= [];
-  archiveRecord(r,'manual_archive','Archived from Warehouse without changing inventory.');
+  if(['archived','completed'].includes(r.status))return res.json({archived:true});
+  if(activeReturnUpdates.has(req.params.id)||processVerifiedReturn.isBusy(req.params.id))return res.status(409).json({error:'An update is still running. Wait for it to finish before archiving.'});
+  const pending=r.status!=='awaiting_processing'||r.processing_operation||r.inventory_result||r.reserve_result;
+  if(pending&&req.body?.already_handled!==true)
+    return res.status(409).json({error:'Refresh Warehouse and confirm this return was already handled.'});
+  if(!Array.isArray(r.history))r.history=[];
+  archiveRecord(r,'manual_archive',pending?'Already handled. Archived manually without verifying or changing SellerChamp stock or reserve.':'Archived from Warehouse without changing inventory.');
   writeDb(db);
   res.json({archived:true});
 });

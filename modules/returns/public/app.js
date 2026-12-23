@@ -127,8 +127,28 @@ function syncCount(){
 }
 document.addEventListener('visibilitychange',syncCount);
 setInterval(syncCount,60000);
-async function loadQueue(){const request=++countRequest;const savedY=window.scrollY;try{const j=await api('/api/returns');queueRows=j.returns||[];if(request===countRequest)displayCount(queueRows.length);renderQueue();requestAnimationFrame(()=>window.scrollTo({top:savedY,behavior:'instant'}))}catch(e){$('#queue').innerHTML=`<p class="error">${esc(e.message)}</p>`}}
-function renderQueue(){const q=$('#queueSearch').value.trim().toLowerCase();const filtered=queueRows.filter(r=>!q||[r.sku,r.title].some(v=>String(v||'').toLowerCase().includes(q)));const count=filtered.length;$('#queue').innerHTML=(count?filtered.map(r=>`<div class="queue-row" style="border-bottom:6px solid #172238;padding-bottom:28px;margin-bottom:28px"><div style="grid-column:1 / -1;display:block;width:100%;box-sizing:border-box;background:#fff3b0;border:3px solid #d39a00;border-radius:12px;padding:10px 14px;margin:0 0 12px 0;font-size:21px;line-height:1.25;font-weight:900;text-align:left"><span style="font-size:14px;letter-spacing:.04em;margin-right:8px">LOCATION:</span><span>${esc(r.location||'NO LOC')}</span></div><div style="grid-column:1 / -1;clear:both">${r.photos&&r.photos[0]?`<img src="${esc(r.photos[0])}" alt="Return photo" style="display:block;width:76px;height:76px;object-fit:cover;border-radius:10px;margin-bottom:10px">`:''}<div><b>Order: ${esc(r.order_number)}</b><br>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}" style="font-weight:800">SKU: ${esc(r.sku)}</a>`:`<b>SKU: ${esc(r.sku)}</b>`}<br>${esc(r.title)}<br><span class="badge">${esc(r.disposition==='return_inventory'?'Return to Inventory':r.disposition==='reserve_inventory'?'Put in Reserve':r.disposition==='duplicate_product'?'CREATE A NEW ITEM':r.disposition)}</span>${r.status==='verification_pending'?'<p class="error">Update saved — verification needed. Open to recheck.</p>':''}</div></div><div class="warehouse-actions" style="grid-column:1 / -1"><button onclick="showReturn('${r.id}')">Open</button><button class="archive-only" onclick="archiveOnly('${r.id}')">Archive</button><button class="danger" onclick="deleteReturn('${r.id}','${esc(r.sku)}')">Delete</button></div></div>`).join(''):'<p>No returns waiting.</p>')}
+let queueGeneration=0;
+async function fetchQueueShelves(rows,generation){
+ const lookups=new Map();
+ let next=0;
+ async function worker(){
+  while(generation===queueGeneration && next<rows.length){
+   const row=rows[next++];
+   const key=row.product_id?'product:'+row.product_id:'return:'+row.id;
+   if(!lookups.has(key))lookups.set(key,api('/api/returns/'+encodeURIComponent(row.id)+'/inventory')
+    .then(data=>Array.isArray(data.inv)?data.inv.map(x=>String(x.location||'').trim()).filter(Boolean).join(' & ')||'No location':'Unavailable')
+    .catch(()=>'Unavailable'));
+   const value=await lookups.get(key);
+   if(generation!==queueGeneration)return;
+   row.queueShelf=value;
+   const el=document.getElementById('queue-shelf-'+row.id);
+   if(el)el.textContent=value;
+  }
+ }
+ await Promise.all([worker(),worker()]);
+}
+async function loadQueue(){const generation=++queueGeneration;const request=++countRequest;const savedY=window.scrollY;try{const j=await api('/api/returns');if(generation!==queueGeneration)return;queueRows=j.returns||[];if(request===countRequest)displayCount(queueRows.length);renderQueue();fetchQueueShelves(queueRows,generation);requestAnimationFrame(()=>window.scrollTo({top:savedY,behavior:'instant'}))}catch(e){if(generation!==queueGeneration)return;$('#queue').innerHTML=`<p class="error">${esc(e.message)}</p>`}}
+function renderQueue(){const q=$('#queueSearch').value.trim().toLowerCase();const filtered=queueRows.filter(r=>!q||[r.sku,r.title].some(v=>String(v||'').toLowerCase().includes(q)));const count=filtered.length;$('#queue').innerHTML=(count?filtered.map(r=>`<div class="queue-row" style="border-bottom:6px solid #172238;padding-bottom:28px;margin-bottom:28px"><div style="grid-column:1 / -1;display:block;width:100%;box-sizing:border-box;background:#fff3b0;border:3px solid #d39a00;border-radius:12px;padding:10px 14px;margin:0 0 12px 0;font-size:21px;line-height:1.25;font-weight:900;text-align:left"><div style="overflow-wrap:anywhere"><span style="font-size:15px">Current Location:</span> <strong id="queue-shelf-${esc(r.id)}">${esc(r.queueShelf||'Checking…')}</strong></div><div style="margin-top:5px;font-size:16px;font-weight:600;overflow-wrap:anywhere">Order Location: ${esc(r.location||'No location')}</div></div><div style="grid-column:1 / -1;clear:both">${r.photos&&r.photos[0]?`<img src="${esc(r.photos[0])}" alt="Return photo" style="display:block;width:76px;height:76px;object-fit:cover;border-radius:10px;margin-bottom:10px">`:''}<div><b>Order: ${esc(r.order_number)}</b><br>${r.sellerchamp_url?`<a target="_blank" href="${esc(r.sellerchamp_url)}" style="font-weight:800">SKU: ${esc(r.sku)}</a>`:`<b>SKU: ${esc(r.sku)}</b>`}<br>${esc(r.title)}<br><span class="badge">${esc(r.disposition==='return_inventory'?'Return to Inventory':r.disposition==='reserve_inventory'?'Put in Reserve':r.disposition==='duplicate_product'?'CREATE A NEW ITEM':r.disposition)}</span>${r.status==='verification_pending'?'<p class="error">Saved update. Open to review or Archive if already handled.</p>':''}</div></div><div class="warehouse-actions" style="grid-column:1 / -1"><button onclick="showReturn('${r.id}')">Open</button><button class="archive-only" onclick="archiveOnly('${r.id}')">Archive</button><button class="danger" onclick="deleteReturn('${r.id}','${esc(r.sku)}')">Delete</button></div></div>`).join(''):'<p>No returns waiting.</p>')}
 
 window.deleteReturn=async(id,sku)=>{
   if(!confirm(`Delete return ${sku||''}?\n\nThis permanently deletes the return record and its stored photos. This cannot be undone.\n\nPress OK only if you intended to delete this record.`))return;
@@ -141,8 +161,15 @@ window.deleteReturn=async(id,sku)=>{
 
 window.archiveOnly=async id=>{
  const row=queueRows.find(x=>x.id===id);
- if(!row||!confirm('Archive '+row.sku+' without changing inventory?'))return;
- try{await api('/api/returns/'+id+'/archive-only',{method:'POST'});await loadQueue()}catch(e){alert(e.message)}
+ if(!row||returnActionBusy)return;
+ const pending=!!(row.status!=='awaiting_processing'||row.processing_operation||row.inventory_result||row.reserve_result);
+ const message=pending?'This return has a saved or unfinished update. Confirm it has already been handled.':'Archive this return?';
+ if(!confirm(message+'\n\nSKU '+row.sku+' · Order '+(row.order_number||'—')+'\n\nArchive only. SellerChamp inventory and reserve will stay unchanged.'))return;
+ returnActionBusy=true;
+ try{
+   await api('/api/returns/'+id+'/archive-only',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({already_handled:pending})});
+   await loadQueue();
+ }catch(e){alert(e.message)}finally{returnActionBusy=false}
 };
 window.showReturn=async id=>{$('#detail').innerHTML='<p>Loading return and current inventory…</p>';if(!$('#returnDialog').open)$('#returnDialog').showModal();try{const r=(await api('/api/returns/'+id)).return;let inventory='',snapshot;try{
   const inv=await api(`/api/returns/${id}/inventory`);
@@ -240,7 +267,15 @@ function setupProcessing(r,snapshot){
      $('#'+key+'Qty').value=savedData.quantity_added??savedData.qty??r.returned_qty;
      $('#reserveNote').value=savedData.reserve_location||savedData.location;
      panel.querySelectorAll('input').forEach(el=>el.disabled=true);
-     panel.querySelector('button').textContent='Recheck Saved Update';
+     const check=panel.querySelector('button');
+     check.textContent='Recheck Saved Update';
+     check.onclick=()=>{if(confirm('Check the saved quantities and archive if they match? This will not change SellerChamp inventory or reserve.'))runVerifiedReturn(r.id,key,true)};
+     if(op&&(!op.inventory_attempted||(key==='reserve'&&!op.reserve_attempted))&&typeof document!=='undefined'){
+       const resume=document.createElement('button');
+       resume.textContent='Resume Unfinished Update';
+       resume.onclick=()=>{if(confirm('This may update SellerChamp stock or reserve. Only continue if the return still needs processing. If already handled, cancel and use Warehouse → Archive.'))runVerifiedReturn(r.id,key)};
+       panel.appendChild(resume);
+     }
    }
  }
  select(saved||original||'normal');
@@ -273,20 +308,20 @@ function setupProcessing(r,snapshot){
  }
 }
 let returnActionBusy=false;
-async function runVerifiedReturn(id,mode){
+async function runVerifiedReturn(id,mode,recheck=false){
  if(returnActionBusy)return;
  const loc=$(mode==='reserve'?'#reserveLoc':'#normalLoc').value,qty=$(mode==='reserve'?'#reserveQty':'#normalQty').value;
  const note=$('#reserveNote')?.value;
  returnActionBusy=true;$('#closeResultDialog').disabled=true;
- $('#processMsg').textContent='Saving and reading the quantities back from SellerChamp. Please wait…';
+ $('#processMsg').textContent=recheck?'Checking saved quantities without changing SellerChamp…':'Saving and reading the quantities back from SellerChamp. Please wait…';
  if(!$('#resultDialog').open)$('#resultDialog').showModal();
  try{
-  const j=await api(`/api/returns/${id}/${mode==='reserve'?'add-reserve':'add-inventory'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:loc,qty,reserve_location:note,confirm_empty:mode==="reserve"&&$("#confirmEmpty")?.checked===true})});
+  const j=await api(`/api/returns/${id}/${mode==='reserve'?'add-reserve':'add-inventory'}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recheck_only:recheck,location:loc,qty,reserve_location:note,confirm_empty:mode==="reserve"&&$("#confirmEmpty")?.checked===true})});
   if(!j.verified||!j.archived)throw Error('Verified completion was not confirmed. The return remains open.');
   $('#returnDialog').close();$('#detail').innerHTML='';await loadQueue();
   $('#processMsg').innerHTML=`<div class="verifiedResult"><h3>Verified & Archived</h3><p><b>${esc(j.sku)}</b> · ${esc(j.title)}</p><p>Location: <b>${esc(j.location)}</b></p><p>Stock: ${esc(j.before_quantity)} → <b>${esc(j.quantity_available)}</b></p>${mode==='reserve'?`<p>Reserve: ${esc(j.before_reserve)} → <b>${esc(j.reserve_quantity)}</b></p>`:''}<p>Listing status: ${esc(j.marketplace_status)}. Listing activation was not changed.</p><p>This return is now in Archived Returns.</p><p><a target="_blank" rel="noopener" href="https://app2.sellerchamp.com/products?product%5Bquery%5D=${encodeURIComponent(j.sku||'')}">Open in SellerChamp</a></p></div>`;
   const button=document.createElement('button');button.textContent='Prepare Signal Message';button.onclick=()=>{showSignalMessage(`- SKU- ${j.sku||''}\n- Location- ${j.location||''}\n- ${j.title||''}\n- Quantity at location - ${j.quantity_available}\n\n- `)};$('#processMsg').appendChild(button);
- }catch(e){$('#processMsg').textContent=e.message;const retry=document.createElement('button');retry.textContent='Try Again';try{const saved=await api('/api/returns/'+id);if(saved.return?.processing_operation)retry.textContent='Recheck Saved Update'}catch{}retry.onclick=()=>runVerifiedReturn(id,mode);$('#processMsg').appendChild(retry);}
+ }catch(e){$('#processMsg').textContent=e.message;const retry=document.createElement('button');retry.textContent='Try Again';try{const saved=await api('/api/returns/'+id);if(saved.return?.processing_operation)retry.textContent='Recheck Saved Update'}catch{}retry.onclick=()=>runVerifiedReturn(id,mode,recheck||retry.textContent==='Recheck Saved Update');$('#processMsg').appendChild(retry);}
  finally{returnActionBusy=false;$('#closeResultDialog').disabled=false;}
 }
 window.doAdd=id=>showInventoryConfirm(()=>runVerifiedReturn(id,'normal'));
