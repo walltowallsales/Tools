@@ -169,6 +169,12 @@ function showProduct(){
   sel.value=locations.length?'0':''; updateSourceQty();
   $('moveAll').checked=true;$('partialQtyWrap').classList.add('hidden');$('toLocation').value='';
   const isBatchWorkflow=p.workflow==='batch';
+  const empty=canRestock(p);
+  $('moveSource').classList.toggle('hidden',empty);
+  $('qtyControls').classList.toggle('hidden',empty);
+  $('restockFields').classList.toggle('hidden',!empty);
+  $('restockQty').value='1';
+  if(empty&&!locations.length)all.textContent='Out of stock. Enter a shelf and quantity below.';
   $('moveAll').disabled=p.mode==='legacy' || isBatchWorkflow;
   $('moveBtn').disabled=false;
   if(isBatchWorkflow){
@@ -178,7 +184,7 @@ function showProduct(){
     $('moveBtn').classList.add('batch-open');
     toast(`Found in SellerChamp Batch${p.manifest_name?`: ${p.manifest_name}`:''}. Tap the button below to open that Batch in SellerChamp.`);
   }else{
-    $('moveBtn').textContent='MOVE ITEM';
+    $('moveBtn').textContent=empty?'ADD TO INVENTORY':'MOVE ITEM';
     $('moveBtn').classList.remove('batch-open');
   }
   if(p.mode==='legacy'){$('moveAll').checked=true;$('qtyControls').title='Partial transfers require Catalog Sync.';}
@@ -295,7 +301,30 @@ $('toLocation').addEventListener('keydown',e=>{if(e.key==='Enter' && state.rapid
 async function loadLocationSuggestions(){const q=$('toLocation').value.trim();if(!q)return;try{const d=await api(`/api/locations?q=${encodeURIComponent(q)}`);const list=$('locationSuggestions');list.innerHTML='';(d.locations||[]).forEach(x=>{const v=typeof x==='string'?x:(x.location||x.name||'');if(v)list.appendChild(new Option(v,v));});}catch{}}
 
 $('moveBtn').onclick=moveItem;
+function canRestock(p){
+  return p.mode==='legacy' && p.workflow!=='batch' && p.quantity_available===0 &&
+    (p.locations||[]).every(row=>row.quantity_available===0);
+}
+let addingStock=false;
+async function restock(p){
+  const location=$('toLocation').value.trim(),quantity=Number($('restockQty').value);
+  if(!location)return toast('Enter or scan a shelf.','error');
+  if(!Number.isSafeInteger(quantity)||quantity<1)return toast('Enter a positive whole quantity.','error');
+  if(!window.confirm('Add '+quantity+' of SKU '+p.sku+' to shelf '+location+'?'))return;
+  addingStock=true;
+  busy($('moveBtn'),true,'ADDING…');
+  try{
+    const result=await api('/api/restock',{method:'POST',body:JSON.stringify({mode:p.mode,productId:String(p.id),sku:p.sku,location,quantity})});
+    if(!result.success)throw Error('Check SellerChamp before retrying.');
+    if(currentProduct===p)clearForNext();
+    toast('Added '+quantity+' of '+p.sku+' to '+result.location,'success');
+    addHistory({sku:p.sku,title:p.title,from:'Out of stock',to:result.location,qty:quantity,time:new Date().toISOString()});
+  }catch(e){window.alert(e.message||'Check SellerChamp before retrying.');}
+  finally{addingStock=false;if(!currentProduct||currentProduct===p)busy($('moveBtn'),false);}
+}
 async function moveItem(){
+  if(addingStock)return;
+  if(currentProduct&&canRestock(currentProduct))return restock(currentProduct);
   if(!currentProduct)return toast('Find an item first.','error');
   if(currentProduct.mode==='batch'){
     openBatchForManualUpdate();

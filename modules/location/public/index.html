@@ -15,7 +15,7 @@
       <div>
         <div class="eyebrow">Stuff2Sell warehouse tool</div>
         <h1>Location Mover</h1>
-        <div id="appVersion" style="font-size:.78rem;opacity:.65;margin-top:-6px">v2.43.0</div>
+        <div id="appVersion" style="font-size:.78rem;opacity:.65;margin-top:-6px">v2.44.0</div>
       </div>
       <div id="connection" class="status neutral">Checking…</div>
     </header>
@@ -57,14 +57,17 @@
         <div id="allLocations" class="location-list"></div>
       </div>
 
+      <div id="moveSource">
       <label for="fromLocation">Move from location</label>
       <select id="fromLocation"></select>
       <div id="sourceQty" class="quantity-line"></div>
+      </div>
 
       <label for="toLocation">3. New Location</label>
       <input id="toLocation" list="locationSuggestions" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Example: B-07-2" />
       <datalist id="locationSuggestions"></datalist>
 
+      <div id="restockFields" class="hidden"><label for="restockQty">4. Quantity to Add</label><input id="restockQty" type="number" inputmode="numeric" min="1" step="1" value="1" /></div>
       <div id="qtyControls" class="qty-controls">
         <label class="check"><input id="moveAll" type="checkbox" checked /> Move all quantity from this location</label>
         <div id="partialQtyWrap" class="hidden">
@@ -117,6 +120,6 @@
     </div>
     <div id="toast" class="toast hidden"></div>
   </main>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=244"></script>
 </body>
 </html>

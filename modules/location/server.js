@@ -602,7 +602,7 @@ app.get('/api/status', async (req, res) => {
     }
     res.json({
       ok: true,
-      version: '2.43.0',
+      version: '2.44.0',
       pinRequired: !!APP_PIN,
       accounts: [],
       search_index: {
@@ -824,6 +824,45 @@ app.get('/api/batch-diagnostic', async (req, res) => {
   }
 });
 
+
+const restocking=new Set();
+app.post('/api/restock',async(req,res)=>{
+  const {productId,sku,quantity,location,mode}=req.body||{};
+  const shelf=typeof location==='string'?location.trim():'';
+  if(mode!=='legacy'||typeof productId!=='string'||!productId.trim()||!sku||!shelf||!Number.isSafeInteger(quantity)||quantity<1)
+    return res.status(400).json({error:'Choose a product, shelf and positive whole quantity.'});
+  if(restocking.has(productId))return res.status(409).json({error:'Restock in progress. Refresh before continuing.'});
+  restocking.add(productId);
+  let attempted=false;
+  try{
+    const base='/api/products/'+encodeURIComponent(productId);
+    const path=base+'/inventory_locations';
+    const detail=await scFetch(base+'.json');
+    const p=detail.product||detail;
+    const zero=v=>v===0||v==='0';
+    if(String(p.id)!==productId||p.sku!==sku||!zero(p.quantity_available))
+      return res.status(409).json({error:'Could not confirm this SKU has zero stock. Look it up again.'});
+    const rows=(await scFetch(path)).inventory_locations;
+    if(!Array.isArray(rows)||!rows.every(x=>zero(x.quantity_available)))
+      return res.status(409).json({error:'Could not confirm empty shelves. Refresh the item.'});
+    const matches=list=>list.filter(x=>String(x.location||'').trim().toUpperCase()===shelf.toUpperCase());
+    const found=matches(rows), existing=found[0];
+    if(found.length>1||(existing&&!existing.id))return res.status(409).json({error:'Ambiguous shelf. Check SellerChamp.'});
+    const target=existing?.location||shelf;
+    attempted=true;
+    await scFetch(existing?path+'/'+encodeURIComponent(existing.id):path,{
+      method:existing?'PUT':'POST',body:JSON.stringify({inventory_location:{
+        location:target,quantity_available:quantity,priority:existing?.priority||1,delete_if_empty:existing?.delete_if_empty!==false
+      }})
+    });
+    const after=matches((await scFetch(path)).inventory_locations);
+    if(after.length!==1||Number(after[0].quantity_available)!==quantity)throw Error('Unverified');
+    await logChange({app:'Location Mover',action:'Restocked',sku,title:p.title,oldLocation:'',newLocation:target,quantity,details:'Restocked from zero'}).catch(()=>{});
+    res.json({success:true,location:target,quantity});
+  }catch(e){
+    res.status(502).json({error:attempted?'Update unconfirmed. Check SellerChamp before retrying.':'Could not verify inventory. No update sent.'});
+  }finally{restocking.delete(productId);}
+});
 
 app.post('/api/update-location-quantity', async (req,res)=>{
   const {mode,productId,locationId,location,newQuantity,sku,title}=req.body||{};
