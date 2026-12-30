@@ -1,3 +1,3 @@
-Suite 1.71 / Location Mover 2.48
+Suite 1.72 / Returns 2.61
 
-Duplicate SKU selection and restock identification.
+Open Cancellations and select Fetch Cancelled Orders. Reads cancelled orders updated within 30 days. Checklists are manual. Keep the Returns data directory persistent for cancellations.json. No new credentials required.

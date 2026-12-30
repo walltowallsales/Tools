@@ -94,6 +94,7 @@ app.get('/listing-photo/:returnId/:index', (req,res)=>{
   res.sendFile(file);
 });
 app.use('/api', requirePin);
+require('./cancellations')(app,sc,DATA_DIR);
 app.use('/uploads', requirePin, express.static(UPLOAD_DIR));
 
 app.get('/api/order/:orderNumber', async (req,res) => {

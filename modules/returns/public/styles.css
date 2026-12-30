@@ -38,3 +38,17 @@ header nav .tab{white-space:nowrap;min-width:0;padding:10px 4px}
 @media(max-width:640px){header nav{display:grid;grid-template-columns:1fr 1fr}}
 .verify-shelf{margin-top:18px;padding:14px;border:1px solid #c5d3e4;border-radius:10px;background:#f5f8fc}
 .verify-shelf summary{cursor:pointer;font-weight:750;color:#144994}
+
+nav{flex-wrap:wrap}
+nav .tab[data-tab=cancellations]{grid-column:1/-1;min-width:160px}
+#cancelCount:not(:empty){background:#b42332;color:white;border-radius:20px;padding:2px 7px}
+#cancellations .card{margin-bottom:12px;overflow-wrap:anywhere}
+#cancellations summary{font-weight:800;cursor:pointer;padding:8px 0}
+#cancellations .task{display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #dde4ef;font-weight:600}
+#cancellations .task input{width:25px;height:25px;min-height:0;flex:none;accent-color:#087854}
+#cancellations .task:has(:checked){color:#087854}
+#cancellations select{width:100%;white-space:normal;height:auto;padding:12px}
+#cancellations .shelf{padding:10px;background:#fff3be;border-radius:8px}
+#cancellations .finish{background:#ffa73e;color:#271a08;margin-top:14px}
+#cancellations button:disabled{background:#dce3ed;color:#52617a}
+#cancellations progress{width:100%;accent-color:#087854}
