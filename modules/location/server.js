@@ -616,7 +616,7 @@ app.get('/api/status', async (req, res) => {
     }
     res.json({
       ok: true,
-      version: '2.48.0',
+      version: '2.49.0',
       pinRequired: !!APP_PIN,
       accounts: [],
       search_index: {

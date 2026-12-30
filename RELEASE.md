@@ -1,3 +1,1 @@
-Suite 1.72 / Returns 2.61
-
-Open Cancellations and select Fetch Cancelled Orders. Reads cancelled orders updated within 30 days. Checklists are manual. Keep the Returns data directory persistent for cancellations.json. No new credentials required.
+Suite 1.73. Orders - Cancellations is on the dashboard. Retain the existing Returns data directory. Open an archived cancellation to check current stock. Adding inventory requires confirmation in Location Mover. Recheck after adding. No automatic stock changes.

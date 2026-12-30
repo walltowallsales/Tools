@@ -450,3 +450,18 @@ $('clearHistory').onclick=()=>{state.history=[];localStorage.removeItem('moveHis
 
 checkStatus();$('lookup').focus();
 setInterval(checkStatus,30000);
+
+// Open the order's specific SellerChamp record for review. Never submit a move.
+;(async()=>{
+ const q=new URLSearchParams(location.search);
+ if(!q.get('reviewProduct')||!q.get('sku'))return;
+ state.rapid=false;
+ document.getElementById("rapidMode").checked=false;
+ $('lookup').value=q.get('sku');
+ await findItem(true,q.get('reviewProduct'));
+ if(currentProduct&&canRestock(currentProduct)){
+   $('toLocation').value=q.get('shelf')||'';
+   $('restockQty').value=q.get('qty')||'1';
+   toast('Confirm physical stock and shelf before adding inventory.');
+ }
+})();
