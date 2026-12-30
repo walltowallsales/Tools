@@ -52,3 +52,6 @@ nav .tab[data-tab=cancellations]{grid-column:1/-1;min-width:160px}
 #cancellations .finish{background:#ffa73e;color:#271a08;margin-top:14px}
 #cancellations button:disabled{background:#dce3ed;color:#52617a}
 #cancellations progress{width:100%;accent-color:#087854}
+#cancellations .addStock{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;color:#14263e;margin-top:12px}
+#cancellations .addStock input{width:100%;min-width:0;font-size:18px}
+#cancellations .addStock button{grid-column:1/-1;background:#087854;color:white}

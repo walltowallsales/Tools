@@ -17,7 +17,7 @@ $('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('api/pin',
    const labels=body.querySelectorAll('.shelf b');
    labels.forEach(el=>el.textContent='Checking…');
    try{
-    const {inventory}=await api(base+'/'+r.id+'/shelves');
+    const {inventory,restocks}=await api(base+'/'+r.id+'/shelves');
     labels.forEach((el,i)=>{
      const info=inventory[i],item=r.items[i];
      el.textContent=info.shelf+' · Available '+(info.qty??'unknown');
@@ -25,12 +25,28 @@ $('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('api/pin',
       el.style.color='#a51b24';
       el.append(document.createElement('br'),'Zero available. Check physical stock before restocking.');
      }else el.style.color='';
-     if(info.verified){
-      const link=document.createElement('a');
-      link.href='/move/?'+new URLSearchParams({reviewProduct:item.product,sku:item.sku,shelf:info.target||item.original||'',qty:item.qty||1});
-      link.target='_blank';link.rel='noopener';
-      link.textContent=info.empty&&r.reason!==4?'Review and add stock in Location Mover →':'Review in Location Mover →';
-      el.append(document.createElement('br'),link);
+     const prior=restocks?.[i];
+     if(prior){
+      el.append(document.createElement('br'),prior.state==='verified'?'Added '+prior.quantity+' to '+prior.shelf+' · Shelf verified':'Previous update unconfirmed. Verify in SellerChamp before adjusting.');
+     }else if(info.empty&&r.reason!==4&&Number(item.qty)>0){
+      const controls=document.createElement('div');
+      controls.className='addStock';
+      controls.innerHTML='<label>Shelf<input autocomplete="off" placeholder="Scan shelf"></label><label>Qty<input type="number" min="1" inputmode="numeric"></label><button type="button">Add to Inventory</button>';
+      const [shelf,qty]=controls.querySelectorAll('input'),button=controls.querySelector('button');
+      shelf.value=info.target||item.original||'';
+      qty.value=qty.max=item.qty;
+      button.onclick=async()=>{
+       const location=shelf.value.trim(),quantity=Number(qty.value);
+       if(!location||!Number.isSafeInteger(quantity)||quantity<1||quantity>Number(item.qty))return alert('Enter a shelf and quantity between 1 and '+item.qty+'.');
+       if(!confirm('Add '+quantity+' of '+item.sku+' to shelf '+location+' in SellerChamp? Verify the physical count first.'))return;
+       button.disabled=true;button.textContent='Adding…';
+       try{
+        r=await api(base+'/'+r.id+'/restock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:r.version,index:i,location,quantity})});
+        draw();
+       }catch(e){alert(e.message);}
+       await check();
+      };
+      el.append(controls);
      }
     });
    }catch{labels.forEach(el=>el.textContent='Unavailable');}
@@ -53,7 +69,7 @@ $('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('api/pin',
   }
   function draw(){
    const steps=reasons[r.reason], n=r.done.filter(Boolean).length;
-   summary.innerHTML='Order '+esc(r.number)+'<p class="hint">'+esc(r.items.map(i=>i.sku).join(', '))+' · '+(r.date?'Cancelled '+date(r.date):r.updated?'Updated '+date(r.updated):'Date unavailable')+'</p>'+esc(steps?.[0]||'Select cancellation reason')+(steps?' · '+n+'/'+r.done.length:'');
+   summary.innerHTML=(r.items.map(i=>esc(i.title||i.sku)).join('<br>')||'Title unavailable')+'<p class="hint">Order '+esc(r.number)+' · SKU '+esc(r.items.map(i=>i.sku).join(', '))+' · '+(r.date?'Cancelled '+date(r.date):r.updated?'Updated '+date(r.updated):'Date unavailable')+'</p>'+esc(steps?.[0]||'Select cancellation reason')+(steps?' · '+n+'/'+r.done.length:'');
    form.innerHTML=r.archived?'<p>Archived '+date(r.archived)+'</p>':'<label>Cancellation reason<select><option disabled selected>Choose a reason</option>'+reasons.map(([name],i)=>'<option value="'+i+'" '+(i===r.reason?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
    const select=form.querySelector('select');
    if(select){

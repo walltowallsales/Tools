@@ -9,7 +9,7 @@ require('../modules/returns/cancellations')(app,async(url,opt)=>{
  if(fail)throw Error();
  const q=new URL(url,'https://example.org').searchParams;
  assert(q.get('updated_at_start'));
- return {orders:Array.from({length:5},(_,i)=>({order_number:'order'+i,order_status:q.get('order_status'),items:[{product_id:'a',sku:'230238948',warehouse_location:'S723'}]}))};
+ return {orders:Array.from({length:5},(_,i)=>({order_number:'order'+i,order_status:q.get('order_status'),items:[{quantity:1,product_id:'a',sku:'230238948',warehouse_location:'S723'}]}))};
 },dir);
 const server=app.listen(0,'127.0.0.1',async()=>{
  try{
@@ -35,6 +35,29 @@ const server=app.listen(0,'127.0.0.1',async()=>{
  await call(url,{reason,done,version:2,archive:true});
  }
  await call('/fetch',{});assert((await call()).rows.every(r=>r.archived));
+ const original=global.fetch;
+ let writes=0;
+ global.fetch=async(url,opt)=>{
+  if(url!=='http://127.0.0.1:3101/api/restock')return original(url,opt);
+  writes++;
+  const request=JSON.parse(opt.body);
+  assert.equal(request.productId,'a');
+  assert.equal(request.location,'C0814');
+  return Response.json({success:true,quantity:1});
+ };
+ const archived=(await call()).rows;
+ const url='/'+archived[0].id+'/restock';
+ const input={index:0,version:archived[0].version,location:'C0814',quantity:1};
+ await call(url,input,409);
+ qty=0;
+ await call(url,{...input,quantity:2},400);
+ await call('/'+archived[4].id+'/restock',input,409);
+ const saved=await call(url,input);
+ assert(saved.archived&&saved.restocks[0].state==='verified');
+ await call(url,input,409);
+ await call(url,{...input,version:saved.version},409);
+ assert.equal(writes,1);
+ global.fetch=original;
  fail=true;const before=await call();await call('/fetch',{},502);assert.deepEqual(await call(),before);
  console.log('Cancellation tests passed');
  }finally{server.close();fs.rmSync(dir,{recursive:true})}

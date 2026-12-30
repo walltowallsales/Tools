@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="format-detection" content="telephone=no">
   <title>Order Cancellations</title>
-  <link rel="stylesheet" href="styles.css?v=262">
+  <link rel="stylesheet" href="styles.css?v=263">
   <style>.suite-back{display:block;background:#10233f;color:#e6efff;text-decoration:none;font-weight:850;font-size:16px;padding:13px max(16px,env(safe-area-inset-left))}</style>
 </head>
 <body>
 <a class="suite-back" href="/">← SellerChamp Tools</a>
 <div id="pinGate" class="gate hidden"><form id="pinForm" class="card narrow"><h1>Returns</h1><p>Enter PIN</p><input id="pin" inputmode="numeric" type="password" autocomplete="off"><button>Unlock</button><p id="pinError" class="error"></p></form></div>
-<header><h1>Order Cancellations <span id="cancelCount"></span></h1></header><main><section class="panel active" id="cancellations"><div class="card"><button id="fetchCancelled">Fetch Cancelled Orders</button><p class="hint" id="lastScan"></p><div class="row"><button id="pendingC">Pending</button><button id="archivedC">Archived</button></div><p role="status" id="cancelMsg"></p></div><p class="hint">Checkboxes record your checks. Archiving does not add stock or change ShipStation.</p><div id="cancelRows"></div></section></main><script src="cancellations.js?v=100"></script></body></html>
+<header><h1>Order Cancellations <span id="cancelCount"></span></h1></header><main><section class="panel active" id="cancellations"><div class="card"><button id="fetchCancelled">Fetch Cancelled Orders</button><p class="hint" id="lastScan"></p><div class="row"><button id="pendingC">Pending</button><button id="archivedC">Archived</button></div><p role="status" id="cancelMsg"></p></div><p class="hint">Use Add to Inventory only for stock missing from SellerChamp. Archiving does not add stock or change ShipStation.</p><div id="cancelRows"></div></section></main><script src="cancellations.js?v=101"></script></body></html>

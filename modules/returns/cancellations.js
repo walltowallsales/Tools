@@ -75,19 +75,54 @@ module.exports=function(app,sc,dir){
  app.get(route+'/:id/shelves',async(req,res)=>{
   const row=db.rows.find(r=>r.id===req.params.id);
   if(!row)return res.sendStatus(404);
-  res.json({inventory:await inventory(row)});
+  res.json({inventory:await inventory(row),restocks:row.restocks||{}});
+ });
+ const busy=new Set();
+ app.post(route+'/:id/restock',async(req,res)=>{
+  const row=db.rows.find(r=>r.id===req.params.id);
+  const {index,version,location,quantity}=req.body||{};
+  const item=Number.isInteger(index)&&row?.items[index];
+  const shelf=typeof location==='string'?location.trim():'';
+  if(!item||!item.product||!item.sku||version!==row.version||busy.has(row.id)||row.reason===4||row.restocks?.[index])
+   return res.status(409).json({error:'Stock action unavailable. Refresh and check this order.'});
+  if(!shelf||!Number.isSafeInteger(quantity)||quantity<1||!(quantity<=Number(item.qty)))
+   return res.status(400).json({error:'Enter a shelf and a quantity within the cancelled amount.'});
+  busy.add(row.id);
+  function record(state){
+   const entry={state,shelf,quantity,at:new Date().toISOString()};
+   const updated={...row,restocks:{...row.restocks,[index]:entry},version:row.version+1};
+   save({...db,rows:db.rows.map(r=>r.id===row.id?updated:r)});
+   return updated;
+  }
+  try{
+   const [live]=await inventory({items:[item]});
+   if(!live.empty)return res.status(409).json({error:'Could not confirm zero on the product and all shelves. Recheck before adding.'});
+   record('unconfirmed');
+   const response=await fetch('http://127.0.0.1:3101/api/restock',{
+    method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(45000),
+    body:JSON.stringify({mode:'legacy',productId:String(item.product),sku:item.sku,location:shelf,quantity})
+   });
+   const result=await response.json();
+   if(response.status===409||response.status===400){
+    save({...db,rows:db.rows.map(r=>r.id===row.id?row:r)});
+    return res.status(409).json({error:result.error||'Recheck inventory.'});
+   }
+   if(!response.ok||!result.success||result.quantity!==quantity)throw Error();
+   res.json(record('verified'));
+  }catch{res.status(502).json({error:'Update unconfirmed. Refresh and verify SellerChamp before any further adjustment.'});}
+  finally{busy.delete(row.id);}
  });
  app.post(route+'/:id', async(req,res)=>{
   const row=db.rows.find(r=>r.id===req.params.id);
   const {reason,done,version,archive}=req.body||{};
-  if(!row||row.archived||version!==row.version)return res.status(409).json({error:'Record changed. Reopen Cancellations.'});
+  if(!row||busy.has(row.id)||row.archived||version!==row.version)return res.status(409).json({error:'Record changed. Reopen Cancellations.'});
   if(!Number.isInteger(reason)||!reasons[reason]||!Array.isArray(done)||done.length!==reasons[reason].length-1||done.some(v=>typeof v!=='boolean')||
     (archive&&(!done.every(Boolean)||row.reason!==reason||!row.done.every(Boolean))))return res.status(400).json({error:'Complete the checklist first.'});
   if(archive&&reason<=2){
    const live=await inventory(row);
-   if(live.some(x=>x.qty===0))return res.status(409).json({error:'SellerChamp reports zero available. Review stock in Location Mover, then recheck before archiving.'});
+   if(live.some(x=>x.qty===0))return res.status(409).json({error:'SellerChamp reports zero available. Review stock on this order, then recheck before archiving.'});
    if(!live.length||live.some(x=>x.qty===null))return res.status(409).json({error:'Cannot verify inventory. Check the product link and retry.'});
-   if(!db.rows.includes(row))return res.status(409).json({error:'Order changed. Refresh and retry.'});
+   if(busy.has(row.id)||!db.rows.includes(row))return res.status(409).json({error:'Order changed. Refresh and retry.'});
   }
   const updated={...row,reason,done,version:version+1,archived:archive?new Date().toISOString():null};
   try{save({...db,rows:db.rows.map(r=>r===row?updated:r)});}catch{return res.status(500).json({error:"Could not save checklist."});}
