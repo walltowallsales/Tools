@@ -67,6 +67,8 @@ module.exports=function(app,sc,dir){
     if(!Array.isArray(rows))continue;
     info.shelf=rows.map(x=>(x.location||'Unnamed')+' ('+(x.quantity_available??'?')+')').join(', ')||'No shelf assigned';
     info.target=rows.length===1?rows[0].location:null;
+    if(Number.isSafeInteger(info.qty)&&rows.every(x=>typeof x.location==='string'&&x.location.trim()&&/^\d+$/.test(String(x.quantity_available))&&Number.isSafeInteger(Number(x.quantity_available))))
+     info.locations=rows.map(x=>({name:x.location.trim(),qty:Number(x.quantity_available)}));
     info.empty=info.qty===0&&rows.every(x=>x.quantity_available===0||x.quantity_available==='0');
    }catch{}
   }
@@ -96,11 +98,14 @@ module.exports=function(app,sc,dir){
   }
   try{
    const [live]=await inventory({items:[item]});
-   if(!live.empty)return res.status(409).json({error:'Could not confirm zero on the product and all shelves. Recheck before adding.'});
+   const {before,available}=req.body;
+   const matches=live.locations?.filter(x=>x.name.toUpperCase()===shelf.toUpperCase());
+   if(!matches||matches.length>1||available!==live.qty||before!==(matches[0]?.qty??0))
+    return res.status(409).json({error:'Inventory changed or unavailable. Review the refreshed counts before adding.'});
    record('unconfirmed');
    const response=await fetch('http://127.0.0.1:3101/api/restock',{
-    method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(45000),
-    body:JSON.stringify({mode:'legacy',productId:String(item.product),sku:item.sku,location:shelf,quantity})
+    method:'POST',headers:{'Content-Type':'application/json','x-suite-internal':process.env.SUITE_INTERNAL_KEY||''},signal:AbortSignal.timeout(45000),
+    body:JSON.stringify({mode:'legacy',before,available,productId:String(item.product),sku:item.sku,location:shelf,quantity})
    });
    const result=await response.json();
    if(response.status===409||response.status===400){

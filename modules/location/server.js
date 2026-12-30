@@ -884,25 +884,33 @@ app.post('/api/restock',async(req,res)=>{
     const path=base+'/inventory_locations';
     const detail=await scFetch(base+'.json');
     const p=detail.product||detail;
-    const zero=v=>v===0||v==='0';
-    if(String(p.id)!==productId||p.sku!==sku||!zero(p.quantity_available))
-      return res.status(409).json({error:'Could not confirm this SKU has zero stock. Look it up again.'});
+    const incremental=req.body.before!==undefined;
+    if(incremental&&(!process.env.SUITE_INTERNAL_KEY||req.headers['x-suite-internal']!==process.env.SUITE_INTERNAL_KEY))
+      return res.status(409).json({error:'Open the cancellation again.'});
+    const count=v=>typeof v==='number'||(typeof v==='string'&&/^\d+$/.test(v))?Number(v):NaN;
+    const available=incremental?req.body.available:0;
+    if(String(p.id)!==productId||p.sku!==sku||!Number.isSafeInteger(available)||available<0||count(p.quantity_available)!==available)
+      return res.status(409).json({error:'Product or quantity changed. Recheck inventory.'});
     const rows=(await scFetch(path)).inventory_locations;
-    if(!Array.isArray(rows)||!rows.every(x=>zero(x.quantity_available)))
-      return res.status(409).json({error:'Could not confirm empty shelves. Refresh the item.'});
+    if(!Array.isArray(rows)||!rows.every(x=>incremental?Number.isSafeInteger(count(x.quantity_available))&&count(x.quantity_available)>=0:count(x.quantity_available)===0))
+      return res.status(409).json({error:'Could not verify shelf quantities.'});
     const matches=list=>list.filter(x=>String(x.location||'').trim().toUpperCase()===shelf.toUpperCase());
     const found=matches(rows), existing=found[0];
     if(found.length>1||(existing&&!existing.id))return res.status(409).json({error:'Ambiguous shelf. Check SellerChamp.'});
+    const old=existing?count(existing.quantity_available):0;
+    const total=old+quantity;
+    if(!Number.isSafeInteger(total)||(incremental&&req.body.before!==old))
+      return res.status(409).json({error:'Shelf count changed. Recheck inventory.'});
     const target=existing?.location||shelf;
     attempted=true;
     await scFetch(existing?path+'/'+encodeURIComponent(existing.id):path,{
       method:existing?'PUT':'POST',body:JSON.stringify({inventory_location:{
-        location:target,quantity_available:quantity,priority:existing?.priority||1,delete_if_empty:existing?.delete_if_empty!==false
+        location:target,quantity_available:total,priority:existing?.priority||1,delete_if_empty:existing?.delete_if_empty!==false
       }})
     });
     const after=matches((await scFetch(path)).inventory_locations);
-    if(after.length!==1||Number(after[0].quantity_available)!==quantity)throw Error('Unverified');
-    await logChange({app:'Location Mover',action:'Restocked',sku,title:p.title,oldLocation:'',newLocation:target,quantity,details:'Restocked from zero'}).catch(()=>{});
+    if(after.length!==1||count(after[0].quantity_available)!==total)throw Error('Unverified');
+    await logChange({app:'Location Mover',action:'Restocked',sku,title:p.title,oldLocation:'',newLocation:target,quantity,details:'Shelf '+old+' → '+total}).catch(()=>{});
     res.json({success:true,location:target,quantity});
   }catch(e){
     res.status(502).json({error:attempted?'Update unconfirmed. Check SellerChamp before retrying.':'Could not verify inventory. No update sent.'});

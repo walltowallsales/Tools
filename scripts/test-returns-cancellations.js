@@ -42,12 +42,12 @@ const server=app.listen(0,'127.0.0.1',async()=>{
   writes++;
   const request=JSON.parse(opt.body);
   assert.equal(request.productId,'a');
-  assert.equal(request.location,'C0814');
+  assert.equal(request.before,qty);
   return Response.json({success:true,quantity:1});
  };
  const archived=(await call()).rows;
  const url='/'+archived[0].id+'/restock';
- const input={index:0,version:archived[0].version,location:'C0814',quantity:1};
+ const input={before:0,available:0,index:0,version:archived[0].version,location:'C0814',quantity:1};
  await call(url,input,409);
  qty=0;
  await call(url,{...input,quantity:2},400);
@@ -57,6 +57,11 @@ const server=app.listen(0,'127.0.0.1',async()=>{
  await call(url,input,409);
  await call(url,{...input,version:saved.version},409);
  assert.equal(writes,1);
+ qty=32;
+ const second='/'+archived[1].id+'/restock';
+ await call(second,input,409);
+ await call(second,{...input,location:'C0514',before:32,available:32});
+ assert.equal(writes,2);
  global.fetch=original;
  fail=true;const before=await call();await call('/fetch',{},502);assert.deepEqual(await call(),before);
  console.log('Cancellation tests passed');

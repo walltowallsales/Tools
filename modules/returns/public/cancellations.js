@@ -28,20 +28,23 @@ $('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('api/pin',
      const prior=restocks?.[i];
      if(prior){
       el.append(document.createElement('br'),prior.state==='verified'?'Added '+prior.quantity+' to '+prior.shelf+' · Shelf verified':'Previous update unconfirmed. Verify in SellerChamp before adjusting.');
-     }else if(info.empty&&r.reason!==4&&Number(item.qty)>0){
+     }else if(info.locations&&r.reason!==4&&Number(item.qty)>0){
       const controls=document.createElement('div');
       controls.className='addStock';
-      controls.innerHTML='<label>Shelf<input autocomplete="off" placeholder="Scan shelf"></label><label>Qty<input type="number" min="1" inputmode="numeric"></label><button type="button">Add to Inventory</button>';
+      controls.innerHTML='<label>Shelf<input autocomplete="off" placeholder="Scan shelf"></label><label>Qty to add<input type="number" min="1" inputmode="numeric"></label><button type="button">Add to Inventory</button>';
       const [shelf,qty]=controls.querySelectorAll('input'),button=controls.querySelector('button');
       shelf.value=info.target||item.original||'';
       qty.value=qty.max=item.qty;
       button.onclick=async()=>{
        const location=shelf.value.trim(),quantity=Number(qty.value);
        if(!location||!Number.isSafeInteger(quantity)||quantity<1||quantity>Number(item.qty))return alert('Enter a shelf and quantity between 1 and '+item.qty+'.');
-       if(!confirm('Add '+quantity+' of '+item.sku+' to shelf '+location+' in SellerChamp? Verify the physical count first.'))return;
+       const matches=info.locations.filter(x=>x.name.toUpperCase()===location.toUpperCase());
+       if(matches.length>1)return alert('Duplicate shelf. Verify in SellerChamp.');
+       const before=matches[0]?.qty??0;
+       if(!confirm('SKU '+item.sku+' · Shelf '+location+'\n'+before+' + '+quantity+' → '+(before+quantity)+' units on this shelf.\nOnly add units missing from SellerChamp. Continue?'))return;
        button.disabled=true;button.textContent='Adding…';
        try{
-        r=await api(base+'/'+r.id+'/restock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:r.version,index:i,location,quantity})});
+        r=await api(base+'/'+r.id+'/restock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:r.version,index:i,location,quantity,before,available:info.qty})});
         draw();
        }catch(e){alert(e.message);}
        await check();
