@@ -3,12 +3,14 @@ const dir=fs.mkdtempSync(require('os').tmpdir()+'/cancel-');
 const app=express();app.use(express.json());
 let fail=false,qty=1;
 require('../modules/returns/cancellations')(app,async(url,opt)=>{
+ if(opt.method==='PUT'){assert.equal(url,'/api/products/a/inventory_locations/s1');assert.equal(JSON.parse(opt.body).inventory_location.quantity_available,0);qty=0;return {}}
  assert(!opt.method);
  if(url==='/api/products/a')return {product:{id:'a',sku:'230238948',quantity_available:qty}};
- if(url.endsWith('/inventory_locations'))return {inventory_locations:[{location:'C0514',quantity_available:qty}]};
+ if(url.endsWith('/inventory_locations'))return {inventory_locations:[{id:'s1',location:'C0514',quantity_available:qty}]};
  if(fail)throw Error();
  const q=new URL(url,'https://example.org').searchParams;
  assert(q.get('updated_at_start'));
+ const days=(Date.now()-Date.parse(q.get('updated_at_start')))/86400000;assert(days>=180&&days<186);
  return {orders:Array.from({length:5},(_,i)=>({order_number:'order'+i,order_status:q.get('order_status'),items:[{quantity:1,product_id:'a',sku:'230238948',warehouse_location:'S723'}]}))};
 },dir);
 const server=app.listen(0,'127.0.0.1',async()=>{
@@ -31,6 +33,16 @@ const server=app.listen(0,'127.0.0.1',async()=>{
   assert((await call(url+'/shelves')).inventory[0].empty);
   await call(url,{reason,done,version:2,archive:true},409);
   qty=1;
+ }
+ if(reason===4){
+  await call(url,{reason,done,version:2,archive:true},409);
+  const fix={index:0,id:'s1',name:'C0514',before:1,version:2};
+  await call(url+'/zero',{...fix,before:2},409);
+  await call(url+'/zero',fix);
+  await call(url+'/zero',fix,409);
+  await call(url,{reason,done,version:3});
+  await call(url,{reason,done,version:4,archive:true});
+  qty=1;continue;
  }
  await call(url,{reason,done,version:2,archive:true});
  }

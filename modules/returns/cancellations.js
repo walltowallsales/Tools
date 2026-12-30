@@ -22,7 +22,12 @@ module.exports=function(app,sc,dir){
   if(fetching)return res.status(409).json({error:'Already checking SellerChamp. Refresh shortly.'});
   fetching=true;
   try{
-   const since=Date.now()-30*86400000, fresh=new Map();
+   const start=new Date(),day=start.getUTCDate();
+   start.setUTCMonth(start.getUTCMonth()-6,1);
+   const end=new Date(start);
+   end.setUTCMonth(end.getUTCMonth()+1,0);
+   start.setUTCDate(Math.min(day,end.getUTCDate()));
+   const since=start.getTime(),fresh=new Map();
    for(const status of ['cancelled','canceled']){
     const seen=new Set();
     for(let page=1;;page++){
@@ -46,7 +51,7 @@ module.exports=function(app,sc,dir){
    }
    for(const r of db.rows)fresh.delete(r.id);
    const rows=Array.from(fresh.values(),r=>({...r,reason:null,done:[],version:0,archived:null}));
-   save({checked:new Date().toISOString(),rows:rows.concat(db.rows)});
+   save({sixMonths:true,checked:new Date().toISOString(),rows:rows.concat(db.rows)});
    res.json({added:rows.length});
   }catch{res.status(502).json({error:'Could not complete the SellerChamp scan. No cancellations imported. Try again.'});}
   finally{fetching=false;}
@@ -68,7 +73,7 @@ module.exports=function(app,sc,dir){
     info.shelf=rows.map(x=>(x.location||'Unnamed')+' ('+(x.quantity_available??'?')+')').join(', ')||'No shelf assigned';
     info.target=rows.length===1?rows[0].location:null;
     if(Number.isSafeInteger(info.qty)&&rows.every(x=>typeof x.location==='string'&&x.location.trim()&&/^\d+$/.test(String(x.quantity_available))&&Number.isSafeInteger(Number(x.quantity_available))))
-     info.locations=rows.map(x=>({name:x.location.trim(),qty:Number(x.quantity_available)}));
+     info.locations=rows.map(x=>({id:x.id,priority:x.priority||1,name:x.location.trim(),qty:Number(x.quantity_available)}));
     info.empty=info.qty===0&&rows.every(x=>x.quantity_available===0||x.quantity_available==='0');
    }catch{}
   }
@@ -80,6 +85,33 @@ module.exports=function(app,sc,dir){
   res.json({inventory:await inventory(row),restocks:row.restocks||{}});
  });
  const busy=new Set();
+ const correcting=new Set();
+ app.post(route+'/:id/zero',async(req,res)=>{
+  const row=db.rows.find(r=>r.id===req.params.id);
+  const {index,version,name,id,before}=req.body||{};
+  const item=Number.isInteger(index)&&row?.items[index];
+  if(!item?.product||!id||!name||row.version!==version||row.reason!==4||row.archived||busy.has(row.id)||correcting.has(item.product))
+   return res.status(409).json({error:'Reopen this pending inventory error before correcting stock.'});
+  busy.add(row.id);correcting.add(item.product);
+  try{
+   const [info]=await inventory({items:[item]});
+   const matches=info.locations?.filter(x=>x.name===name);
+   const target=matches?.[0];
+   if(matches?.length!==1||target.id!==id||target.qty!==before||before<=0)
+    return res.status(409).json({error:'Shelf changed or unavailable. Check the latest count.'});
+   const endpoint='/api/products/'+encodeURIComponent(item.product)+'/inventory_locations/'+encodeURIComponent(id);
+   await sc(endpoint,{method:'PUT',signal:AbortSignal.timeout(20000),body:JSON.stringify({inventory_location:{
+    location:name,quantity_available:0,priority:target.priority,delete_if_empty:false
+   }})});
+   const [after]=await inventory({items:[item]});
+   if(!after.locations?.some(x=>x.id===id&&x.name===name&&x.qty===0))throw Error();
+   const updated={...row,version:version+1,done:row.done.map(()=>false),corrections:[...(row.corrections||[]),{index,name,before,at:new Date().toISOString()}]};
+   save({...db,rows:db.rows.map(r=>r===row?updated:r)});
+   res.json(updated);
+  }catch{res.status(502).json({error:'Correction unconfirmed. Recheck SellerChamp before trying again.'});}
+  finally{busy.delete(row.id);correcting.delete(item.product);}
+ });
+
  app.post(route+'/:id/restock',async(req,res)=>{
   const row=db.rows.find(r=>r.id===req.params.id);
   const {index,version,location,quantity}=req.body||{};
@@ -123,9 +155,10 @@ module.exports=function(app,sc,dir){
   if(!row||busy.has(row.id)||row.archived||version!==row.version)return res.status(409).json({error:'Record changed. Reopen Cancellations.'});
   if(!Number.isInteger(reason)||!reasons[reason]||!Array.isArray(done)||done.length!==reasons[reason].length-1||done.some(v=>typeof v!=='boolean')||
     (archive&&(!done.every(Boolean)||row.reason!==reason||!row.done.every(Boolean))))return res.status(400).json({error:'Complete the checklist first.'});
-  if(archive&&reason<=2){
+  if(archive&&(reason<=2||reason===4)){
    const live=await inventory(row);
-   if(live.some(x=>x.qty===0))return res.status(409).json({error:'SellerChamp reports zero available. Review stock on this order, then recheck before archiving.'});
+   if(reason===4&&live.some(x=>x.qty!==0||!x.empty))return res.status(409).json({error:'Verify zero available and zero on every shelf before resolving this inventory error.'});
+   if(reason!==4&&live.some(x=>x.qty===0))return res.status(409).json({error:'SellerChamp reports zero available. Review stock on this order, then recheck before resolving.'});
    if(!live.length||live.some(x=>x.qty===null))return res.status(409).json({error:'Cannot verify inventory. Check the product link and retry.'});
    if(busy.has(row.id)||!db.rows.includes(row))return res.status(409).json({error:'Order changed. Refresh and retry.'});
   }

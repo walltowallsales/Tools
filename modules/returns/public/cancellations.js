@@ -21,10 +21,30 @@ $('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('api/pin',
     labels.forEach((el,i)=>{
      const info=inventory[i],item=r.items[i];
      el.textContent=info.shelf+' · Available '+(info.qty??'unknown');
-     if(info.qty===0){
+     if(info.qty===0&&r.reason!==4){
       el.style.color='#a51b24';
       el.append(document.createElement('br'),'Zero available. Check physical stock before restocking.');
      }else el.style.color='';
+     if(r.reason===4){
+      for(const edit of r.corrections||[])if(edit.index===i)el.append(document.createElement('br'),edit.name+' corrected from '+edit.before+' to 0');
+      if(!r.archived)for(const shelf of info.locations||[]){
+       if(!shelf.id||!shelf.qty)continue;
+       const btn=document.createElement('button');
+       btn.type='button';btn.className='danger';
+       btn.textContent='Set '+shelf.name+' to zero ('+shelf.qty+' → 0)';
+       btn.onclick=async()=>{
+        if(!confirm('SKU '+item.sku+' · '+shelf.name+'\nChange SellerChamp from '+shelf.qty+' to 0 on this shelf only? Confirm you physically checked the shelf and found none.'))return;
+        btn.disabled=true;
+        try{
+         r=await api(base+'/'+r.id+'/zero',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index:i,version:r.version,id:shelf.id,name:shelf.name,before:shelf.qty})});
+         draw();
+        }catch(e){alert(e.message)}
+        await check();
+       };
+       el.append(document.createElement('br'),btn);
+      }
+      return;
+     }
      const prior=restocks?.[i];
      if(prior){
       el.append(document.createElement('br'),prior.state==='verified'?'Added '+prior.quantity+' to '+prior.shelf+' · Shelf verified':'Previous update unconfirmed. Verify in SellerChamp before adjusting.');
@@ -66,14 +86,14 @@ $('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('api/pin',
     const selectChanged=r.reason!==reason;
     r=await api(base+'/'+r.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason,done,archive:finish,version:r.version})});
     if(selectChanged)check();
-    if(finish)return load('Cancellation archived.');
+    if(finish)return load('Cancellation resolved.');
    }catch(e){alert(e.message);}
    draw();
   }
   function draw(){
    const steps=reasons[r.reason], n=r.done.filter(Boolean).length;
    summary.innerHTML=(r.items.map(i=>esc(i.title||i.sku)).join('<br>')||'Title unavailable')+'<p class="hint">Order '+esc(r.number)+' · SKU '+esc(r.items.map(i=>i.sku).join(', '))+' · '+(r.date?'Cancelled '+date(r.date):r.updated?'Updated '+date(r.updated):'Date unavailable')+'</p>'+esc(steps?.[0]||'Select cancellation reason')+(steps?' · '+n+'/'+r.done.length:'');
-   form.innerHTML=r.archived?'<p>Archived '+date(r.archived)+'</p>':'<label>Cancellation reason<select><option disabled selected>Choose a reason</option>'+reasons.map(([name],i)=>'<option value="'+i+'" '+(i===r.reason?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
+   form.innerHTML=r.archived?'<p>Resolved '+date(r.archived)+'</p>':'<label>Cancellation reason<select><option disabled selected>Choose a reason</option>'+reasons.map(([name],i)=>'<option value="'+i+'" '+(i===r.reason?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></label>';
    const select=form.querySelector('select');
    if(select){
     if(steps)select.value=r.reason;
@@ -88,7 +108,7 @@ $('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('api/pin',
    if(r.archived)return;
    form.querySelectorAll('input').forEach((el,i)=>el.onchange=()=>save(r.reason,r.done.map((v,k)=>i===k?el.checked:v)));
    const btn=document.createElement('button');
-   btn.className='finish';btn.textContent='Archive cancellation';btn.disabled=n!==r.done.length;
+   btn.className='finish';if(n===r.done.length){btn.style.background='#087854';btn.style.color='white';}btn.textContent='Mark as Resolved';btn.disabled=n!==r.done.length;
    btn.onclick=()=>save(r.reason,r.done,true);form.append(btn);
   }
   draw();return box;
@@ -96,25 +116,33 @@ $('#pinForm').onsubmit=async e=>{e.preventDefault();const j=await api('api/pin',
  async function load(note='',scan=false){
   if(loading)return;
   loading=true;fetchBtn.disabled=true;
-  msg.textContent=scan?'Checking the last 30 days…':'Loading…';
+  msg.textContent=scan?'Checking the last 6 months…':'Loading…';
   try{
    if(scan){
     const result=await api(base+'/fetch',{method:'POST'});
     note=result.added+' new cancellations imported.';
     archive=false;
    }
-   const data=await api(base);
+   let data=await api(base);
+   if(!scan&&!data.sixMonths){
+    msg.textContent='Importing the last 6 months…';
+    try{
+     const result=await api(base+'/fetch',{method:'POST'});
+     data=await api(base);
+     note=result.added+' new cancellations imported.';
+    }catch(e){note=e.message;}
+   }
    reasons=data.reasons;
    const pending=data.rows.filter(r=>!r.archived).length;
    $('#cancelCount').textContent=pending;
-   $('#lastScan').textContent='Last successful check · '+(data.checked?date(data.checked):'Never')+' · 30 days of updates';
+   $('#lastScan').textContent='Last successful check · '+(data.checked?date(data.checked):'Never')+' · 6 months of updates';
    $('#pendingC').textContent='Pending ('+pending+')';
-   $('#archivedC').textContent='Archived ('+(data.rows.length-pending)+')';
+   $('#archivedC').textContent='Resolved ('+(data.rows.length-pending)+')';
    $('#pendingC').className=archive?'secondary':'';
    $('#archivedC').className=archive?'':'secondary';
    const rows=data.rows.filter(r=>!!r.archived===archive).sort((a,b)=>Date.parse(b.archived||b.date||b.updated)-Date.parse(a.archived||a.date||a.updated));
    list.replaceChildren(...rows.map(card));
-   msg.textContent=note+(rows.length?'':archive?' No archived cancellations.':' No pending cancellations.');
+   msg.textContent=note+(rows.length?'':archive?' No resolved cancellations.':' No pending cancellations.');
   }catch(e){msg.textContent=e.message;}
   finally{loading=false;fetchBtn.disabled=false;}
  }

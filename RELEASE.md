@@ -1,2 +1,2 @@
-Suite 1.75 / Cancellations 1.02
-Add missing units to existing shelf stock. Check the projected shelf count before confirming. Install the entire suite together.
+Suite 1.76 / Cancellations 1.03
+Open Orders - Cancellations to import six months of updates. Confirm shelf corrections separately before marking resolved.
